@@ -4,7 +4,7 @@ CurrentModule = IgSNPer
 
 # IgSNPer
 
-Documentation for [IgSNPer](https://github.com/matkad/IgSNPer.jl).
+Documentation for [IgSNPer](https://gitlab.com/matkad/IgSNPer.jl).
 
 ```@index
 ```
