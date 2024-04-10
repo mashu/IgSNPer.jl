@@ -3,6 +3,17 @@ uuid = "1a2b2a68-4d51-4021-a5e7-c5ce70a9c5b5"
 authors = ["Mateusz Kaduk <mateusz.kaduk@gmail.com> and contributors"]
 version = "1.0.0-DEV"
 
+[deps]
+ArgParse = "c7e460c6-2fb9-53a9-8c5b-16f535851c63"
+BioAlignments = "00701ae9-d1dc-5365-b64a-a3a3ebf5695e"
+BurrowsWheelerAligner = "231d3afb-1936-45f0-8367-36f73a875095"
+CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
+DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
+FASTX = "c2308a5c-f048-11e8-3e8a-31650f418d12"
+Revise = "295af30f-e4ad-537b-8983-00126c2a3abe"
+VariantCallFormat = "28eba6e3-a997-4ad9-87c6-d933b8bca6c1"
+XAM = "d759349c-bcba-11e9-07c2-5b90f8f05f7c"
+
 [compat]
 julia = "1"
 
