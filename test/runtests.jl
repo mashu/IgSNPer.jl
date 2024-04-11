@@ -1,6 +1,8 @@
 using IgSNPer
 using Test
 using DataFrames
+using XAM
+using VariantCallFormat
 
 @testset "IgSNPer.jl" begin
     @testset "VariantRecord" begin
@@ -62,8 +64,8 @@ using DataFrames
 
     @testset "execute_calls" begin
         @test execute_call("ls") == true
-        @test execute_call("bgzip -k data/GCF_000001405.25") == true
-        @test execute_call("bgzip -k data/GCF_000001405.25_GRCh37.p13_genomic.fna") == true
+        @test execute_call("bgzip -kf data/GCF_000001405.25") == true
+        @test execute_call("bgzip -kf data/GCF_000001405.25_GRCh37.p13_genomic.fna") == true
         @test execute_call("bwa index data/GCF_000001405.25_GRCh37.p13_genomic.fna.gz") == true
     end
 
@@ -79,6 +81,62 @@ using DataFrames
         query_name = "A_query.fa"
         reference_name = "A_reference.fa"
         aligned_sequence = realign_to_reference(query_name, reference_name)
-        @test length(aligned_sequence) == 2
+        @test length(aligned_sequence) == 4
     end
+
+    @testset "read_sam" begin
+        sam_records = read_sam("data/test.sam")
+        @test length(sam_records) == 2
+        @test SAM.tempname(sam_records[1]) == "A*01"
+        @test SAM.tempname(sam_records[2]) == "A*01"
+    end
+
+    @testset "read_vcf" begin
+        vcf_records = read_vcf("data/test.vcf")
+        @test length(vcf_records) == 1
+        @test VCF.pos(vcf_records[1]) == 167
+    end
+
+    @testset "exclude_ranges" begin
+        @test exclude_ranges("ABCDEFGHIJK", [(4:6), (1:1)]) == "BCGHIJK"
+        @test exclude_ranges("ABCDEFGHIJK", [(11:11)]) == "ABCDEFGHIJ"
+        @test exclude_ranges("ABCDEFGHIJK", [(1:11)]) == ""
+        @test exclude_ranges("ABCDEFGHIJK", [(1:100)]) == ""
+    end
+
+    @testset "create_records" begin
+        vcf_records = read_vcf("data/test.vcf")
+        records = create_records(vcf_records)
+        @test length(records) == 1
+        @test records[1].pos == 167
+    end
+
+    @testset "extract_sam_info" begin
+        sam_records = read_sam("data/test.sam")
+        aligned_sequences, aligned_positions, aligned_names = extract_sam_info(sam_records)
+        @test length(aligned_sequences) == 2
+        @test length(aligned_positions) == 2
+        @test length(aligned_names) == 2
+    end
+
+    @testset "extract_groups_and_subgroups" begin
+        df = DataFrame(assembly=[37, 38], chromosome=["1", "1"], start_coord=[100, 200], stop_coord=[200, 300], gene=["A", "B"])
+        grouped = groupby(df, [:assembly, :chromosome, :start_coord, :stop_coord, :gene])
+        grouped_keys = keys(grouped)
+        grouped_scores = []
+        for i in eachindex(grouped_keys)
+            key = grouped_keys[i]
+            group = grouped[key]
+            @test size(group) == (1, 5)
+        end
+    end
+
+    @testset "has_common" begin
+        groups = Dict("1000Genomes" => [0.0, 0.0, 0.0], "TOPMED" => [0.99, 0.001, 0.0])
+        @test has_common(groups["1000Genomes"], "A", ["T","G"], "T", threshold=0.001) == false
+        @test has_common(groups["TOPMED"], "A", ["T","G"], "T", threshold=0.001) == true
+        @test has_common(groups["TOPMED"], "A", ["T","G"], "T", threshold=0.0011) == false
+        @test has_common(groups["TOPMED"], "A", ["T","G"], "T", threshold=0.00099) == true
+    end
+
 end

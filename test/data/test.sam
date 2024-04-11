@@ -1,0 +1,4 @@
+@SQ	SN:NC_000001.10:100-200	LN:101
+@PG	ID:bwa	PN:bwa	VN:0.7.17-r1188	CL:bwa mem A_reference.fa A_query.fa
+A*01	4	*	0	0	*	*	0	0	ACGT	*	AS:i:0	XS:i:0
+A*01	4	*	0	0	*	*	0	0	ACGT	*	AS:i:0	XS:i:0

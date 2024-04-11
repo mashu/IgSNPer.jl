@@ -1,11 +1,16 @@
 module IgSNPer
     export VariantRecord, read_fasta, read_tsv, extract_coordinates, query_to_df
     export join_and_report_missing, execute_call, vcf_region, realign_to_reference
+    export read_sam, read_vcf, create_records, extract_sam_info, exclude_ranges, ins2nt
+    export extract_groups_and_subgroups, has_common
     using FASTX
     using CSV
     using DataFrames
     using BioAlignments
-    using BioAlignments.BioSequences: DNAAlphabet, LongDNA, LongSequence, reverse_complement
+    using BioAlignments.BioSequences: DNAAlphabet, LongDNA, LongSequence, reverse_complement, DNA
+    using VariantCallFormat
+    using CodecZlib
+    using XAM
 
     grch37 = "ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.25_GRCh37.p13/GCF_000001405.25_GRCh37.p13_genomic.fna.gz"
     grch38 = "ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.fna.gz"
@@ -188,19 +193,158 @@ module IgSNPer
         return vcf_name, sam_name
     end
 
-    function realign_to_reference(query_file::String, reference_file::String)
-        scoremodel = AffineGapScoreModel(EDNAFULL, gap_open=-50, gap_extend=-1);
-        reference_record = first(FASTA.Reader(open(reference_file)))
-        reference_seq = FASTA.sequence(reference_record)
-        aligned_queries = Vector{LongSequence{DNAAlphabet{4}}}()
-
-        for query_record in FASTA.Reader(open(query_file))
-            query_seq = reverse_complement(LongDNA{4}(FASTA.sequence(query_record)))
-            alignment_result = pairalign(SemiGlobalAlignment(), query_seq,reference_seq, scoremodel)
-            aligned_sequence = LongDNA{4}([c[2] for c in BioAlignments.alignment(alignment_result)])
-            push!(aligned_queries, aligned_sequence)
+    function exclude_ranges(seq::String, ranges::Vector{UnitRange{Int64}})
+        sort!(ranges, by=x->minimum(x))
+        included_elements = []
+        current_index = 1
+    
+        for range in ranges
+            start_index, end_index = minimum(range), maximum(range)
+            for i in current_index:(start_index - 1)
+                push!(included_elements, seq[i])
+            end
+            current_index = end_index + 1
         end
-
-        return aligned_queries
+        push!(included_elements, seq[current_index:end]...)
+        return join(included_elements)
     end
+    
+    function ins2nt(query_seq, ref_seq)
+        insertions = findall(r"[\-]+", ref_seq)
+        insertions_nt = Vector{Tuple{Int,String}}()
+        for ins in insertions
+            push!(insertions_nt, (minimum(ins), query_seq[ins]))
+        end
+        return insertions_nt, exclude_ranges(query_seq, insertions), exclude_ranges(ref_seq, insertions)
+    end
+
+    function realign_to_reference(query_file::String, ref_file::String)
+        scoremodel = AffineGapScoreModel(EDNAFULL, gap_open=-50, gap_extend=-1)
+        aligned_name = Vector{String}()
+        aligned_query = Vector{String}()
+        aligned_ref = Vector{String}()
+        aligned_var = Vector{Vector{Tuple{Int,String}}}()
+        query_records = read_fasta(query_file)
+        ref_seq = last(first(read_fasta(ref_file)))
+        for (query_name, query_record) in query_records 
+            query_seq = String(reverse_complement(LongDNA{4}(query_record)))
+            # Alignment
+            aln = alignment(pairalign(SemiGlobalAlignment(), query_seq, ref_seq, scoremodel))
+            query_alignments = Vector{typeof(query_seq)}()
+            ref_alignments = Vector{typeof(ref_seq)}()
+            for (s, r) in collect(aln)
+                push!(query_alignments, "$s")
+                push!(ref_alignments, "$r")
+            end
+            # General vector with the variation
+            variation_pos = Vector{Tuple{Int, String}}()
+            # Handle insertions in reference when query is longer
+            if length(ref_alignments) > length(filter(x->x != "-", ref_alignments))
+                insertion_nts, updated_query, updated_ref = ins2nt(join(query_alignments), join(ref_alignments))
+                for (pos, ins_nt) in insertion_nts
+                    push!(variation_pos, (pos, ins_nt))
+                end
+                # We can update alignments because these disturb the ref length
+                query_alignments = updated_query
+                ref_alignments = updated_ref
+            end
+            # Handle insertions in query when reference is longer
+            if length(query_alignments) >  length(filter(x->x != "-", query_alignments))
+                insertion_nts, updated_ref, updated_query = ins2nt(join(ref_alignments), join(query_alignments))
+                for (pos, ins_nt) in insertion_nts
+                    push!(variation_pos, (pos, "-"^length(ins_nt)))
+                end
+                # We cannot update the alignments as these do not disturb the lengths
+            end
+            # Handle single position variation that are not gaps
+            @assert length(query_alignments) == length(ref_alignments) "At this points alignments must be the same lengths"
+            for (i, (q, r)) in enumerate(zip(uppercase.(query_alignments), uppercase.(ref_alignments)))
+                if (q != r) & (q != "-") & (r != "-")
+                    push!(variation_pos, (i, "$q"))
+                end
+            end
+            push!(aligned_name, query_name)
+            push!(aligned_query, join(query_alignments))
+            push!(aligned_ref, join(ref_alignments))
+            push!(aligned_var, variation_pos)
+        end
+        return aligned_name, aligned_query, aligned_ref, aligned_var
+    end
+
+    function read_sam(filepath::String)
+        sam_records = Vector{SAM.Record}()
+        for record in SAM.Reader(open(filepath, "r"))
+            push!(sam_records, record)
+        end
+        return sam_records
+    end
+
+    function read_vcf(filepath::String)
+        vcf_io = endswith(filepath, ".gz") ? GzipDecompressorStream(open(filepath, "r")) : open(filepath, "r")
+        vcf = VCF.Reader(vcf_io)
+        variants = Vector{VCF.Record}() 
+        for record in vcf
+            push!(variants, record)
+        end
+        return variants
+    end
+
+    function create_records(vcf_records)
+        custom_records = Vector{}()
+        for record in vcf_records
+            custom_record = VariantRecord(
+                length(record.id) != 0 ? join(VCF.id(record),';') : "NA",
+                VCF.ref(record),
+                VCF.alt(record),
+                Dict(VCF.info(record)),
+                VCF.pos(record)
+            )
+            push!(custom_records, custom_record)
+        end
+        return custom_records
+    end
+
+    function extract_sam_info(sam_records)
+        aligned_sequences = Vector{Vector{DNA}}()
+        positions = Int[]
+        sequence_names = String[]
+        for record in sam_records
+            push!(aligned_sequences, collect(SAM.sequence(record)))
+            refname = SAM.hasrefname(record) ? SAM.refname(record) : "NA"
+            coordinates = extract_coordinates(refname)
+            start = coordinates === nothing ? 0 : coordinates[2]
+            if start == 0
+                @warn "Reference name in VCF file does not match expected pattern"
+            end
+            push!(positions, start)
+            push!(sequence_names, SAM.tempname(record))
+        end
+        return aligned_sequences, positions, sequence_names
+    end
+
+    function extract_groups_and_subgroups(data_str::String)
+        groups_and_subgroups = Dict{String, Vector{Float64}}()
+        group_matches = split(data_str, "|")
+    
+        for group_match in group_matches
+            # Extract the group name and its subgroups using regular expressions
+            regex_pattern = r"([^:]+):(.+)"
+            match_result = match(regex_pattern, group_match)
+    
+            if match_result !== nothing
+                group_name = match_result.captures[1]
+                subgroup_str = match_result.captures[2]
+                subgroups = split(subgroup_str, ",")
+                # Convert subgroups to Float64 or 0
+                parsed_subgroups = [v == "." || isempty(v) ? 0.0 : parse(Float64, v) for v in subgroups]
+                groups_and_subgroups[group_name] = parsed_subgroups
+            end
+        end
+        return groups_and_subgroups
+    end
+    
+    function has_common(groups, ref, alt, variant_nt; threshold=0.0001)
+        any((c >= threshold) & (v == variant_nt) for (v, c) in zip([ref, alt...], groups))
+    end
+
 end
