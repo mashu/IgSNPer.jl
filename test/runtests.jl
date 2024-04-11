@@ -139,4 +139,16 @@ using VariantCallFormat
         @test has_common(groups["TOPMED"], "A", ["T","G"], "T", threshold=0.00099) == true
     end
 
+    @testset "score_region" begin
+        sam_name = "data/test.sam"
+        vcf_name = "data/test.vcf"
+        aln_pos = [[(1, "T"), (2, "G")], []]
+        aln_query = ["T", "G", "G", "T", "A"]
+        aln_ref = ["A", "C", "G", "T", "A"]
+        sam_records = read_sam(sam_name)
+        vcf_records = read_vcf(vcf_name)
+        scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref)
+        @test size(scored) == (1, 12)
+    end
+    
 end

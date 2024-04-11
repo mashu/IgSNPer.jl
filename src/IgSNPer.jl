@@ -2,7 +2,7 @@ module IgSNPer
     export VariantRecord, read_fasta, read_tsv, extract_coordinates, query_to_df
     export join_and_report_missing, execute_call, vcf_region, realign_to_reference
     export read_sam, read_vcf, create_records, extract_sam_info, exclude_ranges, ins2nt
-    export extract_groups_and_subgroups, has_common
+    export extract_groups_and_subgroups, has_common, score_region
     using FASTX
     using CSV
     using DataFrames
@@ -290,7 +290,7 @@ module IgSNPer
     end
 
     function create_records(vcf_records)
-        custom_records = Vector{}()
+        custom_records = Vector{VariantRecord}()
         for record in vcf_records
             custom_record = VariantRecord(
                 length(record.id) != 0 ? join(VCF.id(record),';') : "NA",
@@ -347,4 +347,58 @@ module IgSNPer
         any((c >= threshold) & (v == variant_nt) for (v, c) in zip([ref, alt...], groups))
     end
 
+    function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref)    
+        # Use custom records so gaps match dashes
+        variant_records = create_records(vcf_records)
+    
+        aligned_sequences, aligned_positions, aligned_names = extract_sam_info(sam_records)
+    
+        variant_rows = []
+        for j in eachindex(sam_records)
+            variants = aln_pos[j]
+            query_name = aligned_names[j]
+            @info "Query name $query_name"
+            genomic_position = aligned_positions[j]
+            # If there is no single variant associated with this sequence, then it's the same as the reference
+            if length(variants) == 0
+                push!(variant_rows, (query_name, "", "", "Assembly", 0, genomic_position-1, "", "", "", [1.0], String(aln_query[j]), String(aln_ref[j])))
+                @info "Assembly sequence - no variants found for $query_name"
+            else
+                for (variant_pos, variant_nt) in variants
+                    vcf_vars = filter(x->x.pos == variant_pos + genomic_position-1, variant_records)
+                    for vcf_var in vcf_vars
+                        ref = vcf_var.ref
+                        alt = vcf_var.alt
+                        info = vcf_var.info
+                        if !haskey(info, "FREQ") || !haskey(info, "dbSNPBuildID") || !haskey(info, "RS")
+                            @warn "No required filed FREQ, dbSNPBuildID or RS for $(vcf_var.rsid) - skipping"
+                            continue
+                        end
+                        groups = extract_groups_and_subgroups(info["FREQ"])
+                        
+                        variant_found = false
+                        for dataset in ["1000Genomes", "GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq"]
+                            if haskey(groups, dataset) && has_common(groups[dataset], ref, alt, variant_nt)
+                                push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
+                                variant_found = true
+                                break
+                            end
+                        end
+                        if variant_found == true
+                            # No need to add more rows with the same rsid given that we have already found it
+                            break
+                        else
+                            # Exceeded all datasets for this variant - there are no SNPs for this position above threshold
+                            push!(variant_rows, (query_name, "rsUNK", "-", "-", variant_pos, variant_pos + genomic_position-1, variant_nt, "-", "-", [0.0], String(aln_query[j]), String(aln_ref[j])))
+                            # Continue to see if there are more rsids for the same position (yes it can happen)
+                            # Collapse later
+                            continue
+                        end
+                    end
+                end
+            end
+        end
+        var_df = DataFrame(variant_rows, ["allele_name","rsid","dbSNP", "evidence", "aln_pos","genome_pos","query_variant","vcf_ref","vcf_alt","freq","aln_query","aln_ref"])
+        return var_df
+    end    
 end
