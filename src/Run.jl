@@ -61,6 +61,25 @@ for group in groupby(all_variants_df, :allele_name)
         break
     end
 end
+row = first(grp)
+uncommons = Dict{Int, String}()
+commons = Dict{Int, String}()
+for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
+    if ((v == row.query_variant) && (c >= 0.0001))
+         # Already one SNP per position when dececided if its common or uncommon
+         if !haskey(commons, row.aln_pos)
+            commons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
+        end
+    elseif (v == row.query_variant)
+        # Already one SNP per position when dececided if its common or uncommon
+        if !haskey(uncommons, row.aln_pos)
+            uncommons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
+        end               
+    end
+end 
+# for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
+#     @info v, c
+# end
 
 common_rows = []
 for group in groupby(all_variants_df, :allele_name)
@@ -69,16 +88,16 @@ for group in groupby(all_variants_df, :allele_name)
     commons = Dict{Int, String}()
     for row in eachrow(grp)
         for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
-            if ((v == row.query_variant) && (c < 0.0001)) || (v == "-")
+            if ((v == row.query_variant) && (c > 0.0001))
+                 # Already one SNP per position when dececided if its common or uncommon
+                 if !haskey(commons, row.aln_pos)
+                    commons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
+                end
+            else#if (v == row.query_variant)
                 # Already one SNP per position when dececided if its common or uncommon
                 if !haskey(uncommons, row.aln_pos)
                     uncommons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
-                end
-            elseif (v == row.query_variant)
-                # Already one SNP per position when dececided if its common or uncommon
-                if !haskey(commons, row.aln_pos)
-                    commons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
-                end
+                end               
             end
         end 
     end
