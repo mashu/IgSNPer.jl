@@ -150,5 +150,10 @@ using VariantCallFormat
         scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref)
         @test size(scored) == (1, 12)
     end
-    
+
+    @testset "remove_common_keys!" begin
+        groups = Dict("1"=>1, "2"=>2, "3"=>3)
+        remove_common_keys!(groups, Dict("2"=>2))
+        @test length(groups) == 2
+    end
 end

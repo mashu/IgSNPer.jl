@@ -8,7 +8,7 @@ makedocs(;
     authors="Mateusz Kaduk <mateusz.kaduk@gmail.com> and contributors",
     sitename="IgSNPer.jl",
     format=Documenter.HTML(;
-        canonical="https://matkad.gitlab.io/IgSNPer.jl",
+        canonical="https://gkhlab.gitlab.io/IgSNPer.jl",
         edit_link="main",
         assets=String[],
     ),

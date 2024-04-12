@@ -7,7 +7,7 @@ module IgSNPer
     using CSV
     using DataFrames
     using BioAlignments
-    using BioAlignments.BioSequences: DNAAlphabet, LongDNA, LongSequence, reverse_complement, DNA
+    using BioSequences
     using VariantCallFormat
     using CodecZlib
     using XAM
