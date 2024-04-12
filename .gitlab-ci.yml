@@ -1,5 +1,6 @@
 .script:
   script:
+    - apt-get update -qq && apt-get install -y samtools bcftools tabix bwa
     - |
       julia --project=@. -e '
         using Pkg
@@ -16,11 +17,6 @@
         c, t = get_summary(process_folder())
         using Printf
         @printf "Test coverage %.2f%%\n" 100c / t'
-Julia 1.0:
-  image: julia:1.0
-  extends:
-    - .script
-    - .coverage
 Julia 1.10:
   image: julia:1.10
   extends:
@@ -30,6 +26,7 @@ pages:
   image: julia:1.0
   stage: deploy
   script:
+    - apt-get update -qq && apt-get install -y git
     - |
       julia --project=docs -e '
         using Pkg

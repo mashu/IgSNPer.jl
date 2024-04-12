@@ -292,12 +292,20 @@ module IgSNPer
     function create_records(vcf_records)
         custom_records = Vector{VariantRecord}()
         for record in vcf_records
+            # Handle single position deletions
+            ref = VCF.ref(record)
+            alt = VCF.alt(record)
+            pos = VCF.pos(record)
+            info = VCF.hasinfo(record) == true ? Dict(VCF.info(record)) : Dict{String, String}()
+            if haskey(info, "VC") && info["VC"] == "DEL"  # Handle only deletions where the reference shorter than the alternative
+                @info "Found deletion at position $pos for rs$(VCF.id(record))"
+            end
             custom_record = VariantRecord(
                 length(record.id) != 0 ? join(VCF.id(record),';') : "NA",
-                VCF.ref(record),
-                VCF.alt(record),
-                Dict(VCF.info(record)),
-                VCF.pos(record)
+                ref,
+                alt,
+                info,
+                pos
             )
             push!(custom_records, custom_record)
         end

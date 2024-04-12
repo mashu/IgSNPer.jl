@@ -1,6 +1,10 @@
 *.jl.*.cov
 *.jl.cov
 *.jl.mem
+/*.fa*
+/*.tsv
+/*.vcf
+/*.sam
 /Manifest.toml
 /docs/Manifest.toml
 /docs/build/
