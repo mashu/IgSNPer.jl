@@ -2,7 +2,7 @@ module IgSNPer
     export VariantRecord, read_fasta, read_tsv, extract_coordinates, query_to_df
     export join_and_report_missing, execute_call, vcf_region, realign_to_reference
     export read_sam, read_vcf, create_records, extract_sam_info, exclude_ranges, ins2nt
-    export extract_groups_and_subgroups, has_common, score_region
+    export extract_groups_and_subgroups, has_common, score_region, remove_common_keys!
     using FASTX
     using CSV
     using DataFrames
@@ -297,8 +297,16 @@ module IgSNPer
             alt = VCF.alt(record)
             pos = VCF.pos(record)
             info = VCF.hasinfo(record) == true ? Dict(VCF.info(record)) : Dict{String, String}()
-            if haskey(info, "VC") && info["VC"] == "DEL"  # Handle only deletions where the reference shorter than the alternative
+            if haskey(info, "VC") && (info["VC"] == "DEL")  # Handle only deletions where the reference shorter than the alternative
                 @info "Found deletion at position $pos for rs$(VCF.id(record))"
+                # Update reference and alternative sequences with the deletion and gaps
+                gaps = map(x->length(ref) - length(x), alt)
+                alt = rpad.(alt, length(ref), '-')
+                alt = [alt[i][end-gaps[i]+1:end] for i in eachindex(alt)]
+                new_ref = ref[end-gaps[1]+1:end]
+                offset = length(ref) - length(new_ref)
+                ref = new_ref
+                pos += offset
             end
             custom_record = VariantRecord(
                 length(record.id) != 0 ? join(VCF.id(record),';') : "NA",
@@ -408,5 +416,14 @@ module IgSNPer
         end
         var_df = DataFrame(variant_rows, ["allele_name","rsid","dbSNP", "evidence", "aln_pos","genome_pos","query_variant","vcf_ref","vcf_alt","freq","aln_query","aln_ref"])
         return var_df
-    end    
+    end
+
+    function remove_common_keys!(uncommon, common)
+        for key in keys(common)
+            if haskey(uncommon, key)
+                delete!(uncommon, key)
+            end
+        end
+    end
+
 end
