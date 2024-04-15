@@ -3,6 +3,7 @@ module IgSNPer
     export join_and_report_missing, execute_call, vcf_region, realign_to_reference, load_json_file
     export read_sam, read_vcf, create_records, extract_sam_info, exclude_ranges, ins2nt
     export extract_groups_and_subgroups, has_common, score_region, remove_common_keys!, classify_variants
+    export mutate_sequence
     using FASTX
     using CSV
     using DataFrames
@@ -14,6 +15,7 @@ module IgSNPer
     using JSON
     using CSV
     using ArgParse
+    using Random
 
     struct VariantRecord
         rsid::String
@@ -409,9 +411,27 @@ module IgSNPer
         return DataFrame(common_rows, [:allele_name, :uncommon_count, :uncommon_str, :common_count, :common_str])
     end
 
+    function mutate_sequence(sequence::String, num_mutations::Int)
+        nucleotides = ['A', 'C', 'G', 'T']
+        mutable_sequence = collect(sequence)
+        seq_length = length(mutable_sequence)
+        if num_mutations < 1 || num_mutations > seq_length
+            error("Number of mutations is out of valid range.")
+        end
+        
+        positions = randperm(seq_length)[1:num_mutations]
+        for pos in positions
+            original_nucleotide = mutable_sequence[pos]
+            possible_mutations = filter(n -> n != original_nucleotide, nucleotides)
+            new_nucleotide = rand(possible_mutations)
+            mutable_sequence[pos] = new_nucleotide
+        end
+        return String(mutable_sequence)
+    end
+
     function parse_commandline()
         s = ArgParseSettings()
-        @add_arg_table s begin
+        @add_arg_table! s begin
             "fasta"
                 help = "FASTA file with query sequences"
                 required = true
@@ -500,3 +520,5 @@ module IgSNPer
         return 0
     end
 end
+
+

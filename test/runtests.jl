@@ -69,10 +69,19 @@ using VariantCallFormat
         @test execute_call("bwa index data/GCF_000001405.25_GRCh37.p13_genomic.fna.gz") == true
     end
 
+    @testset "load_json_file" begin
+        json_file = "../mapping.json"
+        json_data = load_json_file(json_file)
+        @test json_data["37"] !== nothing
+        @test json_data["38"] !== nothing
+    end
+
     @testset "vcf_region" begin
+        json_file = "../mapping.json"
+        json_data = load_json_file(json_file)
         group = DataFrame(allele=["A*01", "A*01"], sequence=["ACGT", "ACGT"], gene=["A", "A"], assembly=[37, 38])
         key = (assembly=37, chromosome="1", start_coord=100, stop_coord=200, gene="A")
-        vcf_name, sam_name = vcf_region(group, key)
+        vcf_name, sam_name = vcf_region(group, key, json_data)
         @test isfile(vcf_name)
         @test isfile(sam_name)
     end
@@ -155,5 +164,10 @@ using VariantCallFormat
         groups = Dict("1"=>1, "2"=>2, "3"=>3)
         remove_common_keys!(groups, Dict("2"=>2))
         @test length(groups) == 2
+    end
+
+    @testset "mutate_sequence" begin
+        @test sum([a!=b for (a,b) in zip(mutate_sequence("ACGTACGT", 3),"ACGTACGT")]) == 3
+        @test sum([a!=b for (a,b) in zip(mutate_sequence("ACGTACGT", 1),"ACGTACGT")]) == 1
     end
 end
