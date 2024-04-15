@@ -1,6 +1,6 @@
 module IgSNPer
     export VariantRecord, read_fasta, read_tsv, extract_coordinates, query_to_df
-    export join_and_report_missing, execute_call, vcf_region, realign_to_reference
+    export join_and_report_missing, execute_call, vcf_region, realign_to_reference, load_json_file
     export read_sam, read_vcf, create_records, extract_sam_info, exclude_ranges, ins2nt
     export extract_groups_and_subgroups, has_common, score_region, remove_common_keys!, classify_variants
     using FASTX
@@ -11,72 +11,9 @@ module IgSNPer
     using VariantCallFormat
     using CodecZlib
     using XAM
-
-    grch37 = "ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.25_GRCh37.p13/GCF_000001405.25_GRCh37.p13_genomic.fna.gz"
-    grch38 = "ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.fna.gz"
-
-    assembly_to_files = Dict(
-        37 => (
-            "data/GCF_000001405.25.gz",
-            "data/GCF_000001405.25_GRCh37.p13_genomic.fna.gz",
-            Dict(
-                "1" => "NC_000001.10",
-                "2" => "NC_000002.11",
-                "3" => "NC_000003.11",
-                "4" => "NC_000004.11",
-                "5" => "NC_000005.9",
-                "6" => "NC_000006.11",
-                "7" => "NC_000007.13",
-                "8" => "NC_000008.10",
-                "9" => "NC_000009.11",
-                "10" => "NC_000010.10",
-                "11" => "NC_000011.9",
-                "12" => "NC_000012.11",
-                "13" => "NC_000013.10",
-                "14" => "NC_000014.8",
-                "15" => "NC_000015.9",
-                "16" => "NC_000016.9",
-                "17" => "NC_000017.10",
-                "18" => "NC_000018.9",
-                "19" => "NC_000019.9",
-                "20" => "NC_000020.10",
-                "21" => "NC_000021.8",
-                "22" => "NC_000022.10",
-                "X" => "NC_000023.10",
-                "Y" => "NC_000024.9"
-            )
-        ),
-        38 => (
-            "data/GCF_000001405.40.gz",
-            "data/GCF_000001405.40_GRCh38.p14_genomic.fna.gz",
-            Dict(
-                "1" => "NC_000001.11",
-                "2" => "NC_000002.12",
-                "3" => "NC_000003.12",
-                "4" => "NC_000004.12",
-                "5" => "NC_000005.10",
-                "6" => "NC_000006.12",
-                "7" => "NC_000007.14",
-                "8" => "NC_000008.11",
-                "9" => "NC_000009.12",
-                "10" => "NC_000010.11",
-                "11" => "NC_000011.10",
-                "12" => "NC_000012.12",
-                "13" => "NC_000013.11",
-                "14" => "NC_000014.9",
-                "15" => "NC_000015.10",
-                "16" => "NC_000016.10",
-                "17" => "NC_000017.11",
-                "18" => "NC_000018.10",
-                "19" => "NC_000019.10",
-                "20" => "NC_000020.11",
-                "21" => "NC_000021.9",
-                "22" => "NC_000022.11",
-                "X" => "NC_000023.11",
-                "Y" => "NC_000024.10"
-            )
-        )
-    )
+    using JSON
+    using CSV
+    using ArgParse
 
     struct VariantRecord
         rsid::String
@@ -163,11 +100,18 @@ module IgSNPer
         return true
     end
 
-    function vcf_region(group, key)
+    function load_json_file(filepath::String)
+        open(filepath, "r") do file
+            json_dict = JSON.parse(file)
+            return json_dict
+        end
+    end
+
+    function vcf_region(group, key, assembly_to_files)
         Sys.which("samtools") === nothing && error("samtools is not available on this system.")
         Sys.which("bwa") === nothing && error("bwa is not available on this system.")
         Sys.which("bcftools") === nothing && error("bcftools is not available on this system.")
-        vcf_path, fasta_path, chromosome_names = assembly_to_files[key.assembly]
+        vcf_path, fasta_path, chromosome_names = assembly_to_files["$(key.assembly)"]
         chromosome_name = chromosome_names[key.chromosome]
         reference_name = "$(key.gene)_reference.fa"
         query_name = "$(key.gene)_query.fa" 
@@ -463,5 +407,96 @@ module IgSNPer
         end
 
         return DataFrame(common_rows, [:allele_name, :uncommon_count, :uncommon_str, :common_count, :common_str])
+    end
+
+    function parse_commandline()
+        s = ArgParseSettings()
+        @add_arg_table s begin
+            "fasta"
+                help = "FASTA file with query sequences"
+                required = true
+            "tsv"
+                help = "TSV file with coordintes for genes"
+                required = true
+            "output"
+                help = "TSV file to save results to"
+                required = true
+            "--json"
+                help = "JSON file with a map of additional files to process"
+                default = "mapping.json"
+            "--frequency", "-f"
+                help = "Minimum frequency for a variant to be considered common"
+                default = 0.0001
+        end
+    
+        return parse_args(s)
+    end
+    
+    function real_main(args=[])
+        parsed_args = parse_commandline()
+        json_data = load_json_file(parsed_args["json"])
+        input_fasta = parsed_args["fasta"]
+        input_tsv = parsed_args["tsv"]
+        output_tsv = parsed_args["output"]
+        threshold = parsed_args["frequency"]
+    
+        # Usage
+        query = read_fasta(input_fasta)
+        coordinates = read_tsv(input_tsv)
+        chromosomes, start_coords, stop_coords = extract_coordinates(String.(coordinates.coordinates))
+        coordinates[!, :chromosome] = chromosomes
+        coordinates[!, :start_coord] = start_coords
+        coordinates[!, :stop_coord] = stop_coords
+    
+        df_joined = join_and_report_missing(coordinates, query)
+        grouped = groupby(df_joined, [:assembly, :chromosome, :start_coord, :stop_coord, :gene])
+        grouped_keys = keys(grouped)
+        grouped_scores = []
+        for i in eachindex(grouped_keys)
+            key = grouped_keys[i]
+            if ismissing(key.assembly) 
+                @info "No assembly for $key - skipping"
+                continue
+            end
+            group = grouped[key]
+            @info "Subsetting region for $(key.gene)..."
+            group_name = "$(key.gene)_group.tsv"
+            CSV.write(group_name, group, delim='\t')
+            reference_name = "$(key.gene)_reference.fa"
+            query_name = "$(key.gene)_query.fa"
+            variants_name = "$(key.gene)_variants.tsv"
+            vcf_name, sam_name = vcf_region(group, key, json_data)
+            aln_name, aln_query, aln_ref, aln_pos = realign_to_reference(query_name, reference_name)
+            sam_records = read_sam(sam_name)
+            vcf_records = read_vcf(vcf_name)
+            scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref)
+            push!(grouped_scores, scored)
+            CSV.write(variants_name, scored, delim='\t')
+            # Verified that SNP positions are correct for 
+            # 85 106641645 rs368426916 IGHV1-18*01_S2706
+            # 201 106641761 rs72695948 IGHV1-18*04
+            # Checking 85 why it's UNK, I see rs368426916
+            # Which is
+            # NC_000014.8	106641645	rs368426916	G	A,C,T	.	.	RS=368426916;dbSNPBuildID=138;SSR=0;VC=SNV;GNO;FREQ=ExAC:1,1.659e-05,.,.|GoESP:0.9999,7.842e-05,.,.|TOPMED:1,7.556e-06,.,.|dbGaP_PopFreq:1,0,0,.
+            # Ref is G, sequence has A, but frequencis in the file are below the threshold
+    
+            # Verified single deletions for rs200990416 in IGHV3-49*04_S4009 at position aln=77, genome=107013012
+            # Additional code handles only VC=DEL but not INDELs
+        end
+        all_variants_df = vcat(grouped_scores...)
+        transform!(all_variants_df, :allele_name => ByRow(x -> split(x, '*')[1]) => :gene)
+        common_df = classify_variants(all_variants_df, threshold=threshold)
+        @info "Writing output to $output_tsv"
+        CSV.write(output_tsv, common_df, delim='\t')
+    end
+    
+    function julia_main()::Cint
+        try
+            real_main(ARGS)
+        catch
+            Base.invokelatest(Base.display_error, Base.catch_stack())
+            return 1
+        end
+        return 0
     end
 end

@@ -31,11 +31,11 @@ curl -fsSL https://install.julialang.org | sh
 
 To start a program type which will download necessary dependencies and run the analysis on test_V.fasta using coordinates.tsv and save result to common.tsv.
 ```bash
-julia --project=@. -e 'using Pkg;  Pkg.instantiate(); include("src/Run.jl")' -- data/test_V.fasta data/coordinates.tsv common.tsv
+julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); IgSNPer.julia_main()' -- data/test_V.fasta data/coordinates.tsv common.tsv
 ```
 Before running the program see the `--help`
 ```bash
-julia --project=@. -e 'using Pkg;  Pkg.instantiate(); include("src/Run.jl")' -- --help
+julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); IgSNPer.julia_main()' -- --help
 ```
 ❗ Double dash is necessary to pass arguments to program instead of Julia compiler.
 
