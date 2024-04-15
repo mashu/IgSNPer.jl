@@ -170,4 +170,8 @@ using VariantCallFormat
         @test sum([a!=b for (a,b) in zip(mutate_sequence("ACGTACGT", 3),"ACGTACGT")]) == 3
         @test sum([a!=b for (a,b) in zip(mutate_sequence("ACGTACGT", 1),"ACGTACGT")]) == 1
     end
+
+    @testset "cigar_like" begin  
+        @test cigar_like("ABDDF","ABCDE") == "3D5F"
+    end
 end

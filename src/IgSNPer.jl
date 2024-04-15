@@ -3,7 +3,7 @@ module IgSNPer
     export join_and_report_missing, execute_call, vcf_region, realign_to_reference, load_json_file
     export read_sam, read_vcf, create_records, extract_sam_info, exclude_ranges, ins2nt
     export extract_groups_and_subgroups, has_common, score_region, remove_common_keys!, classify_variants
-    export mutate_sequence
+    export mutate_sequence, cigar_like
     using FASTX
     using CSV
     using DataFrames
@@ -429,6 +429,17 @@ module IgSNPer
         return String(mutable_sequence)
     end
 
+
+    function cigar_like(query::String, ref::String)
+        cigar = Vector{String}()
+        for (i,(q,r)) in enumerate(zip(query, ref))
+            if q != r
+                push!(cigar, "$(i)$(q)")
+            end
+        end
+        join(cigar, "")
+    end
+
     function parse_commandline()
         s = ArgParseSettings()
         @add_arg_table! s begin
@@ -447,6 +458,14 @@ module IgSNPer
             "--frequency", "-f"
                 help = "Minimum frequency for a variant to be considered common"
                 default = 0.0001
+            "--num_mutations", "-n"
+                help = "Number of mutations to introduce in the query sequences"
+                arg_type = Int
+                default = 5
+            "--num_mutated_sequences", "-m"
+                help = "Number of mutated sequences to add to the query"
+                default = 10
+                arg_type = Int
         end
     
         return parse_args(s)
@@ -459,9 +478,20 @@ module IgSNPer
         input_tsv = parsed_args["tsv"]
         output_tsv = parsed_args["output"]
         threshold = parsed_args["frequency"]
-    
+        mutations = parsed_args["num_mutations"]
+        mutated_sequences = parsed_args["num_mutated_sequences"]
+
         # Usage
         query = read_fasta(input_fasta)
+        if (mutations > 0) && (mutated_sequences > 0)
+            query_mut = query[rand(1:length(query), mutated_sequences)]
+            for (name, seq) in query_mut
+                @info "Mutating sequence $name x $mutations times..."
+                mutated_seq = mutate_sequence(seq, mutations)
+                name = name * "_MUT$(cigar_like(seq, mutated_seq))"
+                push!(query, (name, mutated_seq))
+            end
+        end
         coordinates = read_tsv(input_tsv)
         chromosomes, start_coords, stop_coords = extract_coordinates(String.(coordinates.coordinates))
         coordinates[!, :chromosome] = chromosomes
@@ -520,5 +550,3 @@ module IgSNPer
         return 0
     end
 end
-
-
