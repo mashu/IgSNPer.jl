@@ -2,7 +2,7 @@ module IgSNPer
     export VariantRecord, read_fasta, read_tsv, extract_coordinates, query_to_df
     export join_and_report_missing, execute_call, vcf_region, realign_to_reference
     export read_sam, read_vcf, create_records, extract_sam_info, exclude_ranges, ins2nt
-    export extract_groups_and_subgroups, has_common, score_region, remove_common_keys!
+    export extract_groups_and_subgroups, has_common, score_region, remove_common_keys!, classify_variants
     using FASTX
     using CSV
     using DataFrames
@@ -358,12 +358,12 @@ module IgSNPer
         end
         return groups_and_subgroups
     end
-    
+
     function has_common(groups, ref, alt, variant_nt; threshold=0.0001)
-        any((c >= threshold) & (v == variant_nt) for (v, c) in zip([ref, alt...], groups))
+        any((c >= threshold) && (v == variant_nt) for (v, c) in zip([ref, alt...], groups))
     end
 
-    function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref)    
+    function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, threshold=0.0001)    
         # Use custom records so gaps match dashes
         variant_records = create_records(vcf_records)
     
@@ -391,18 +391,26 @@ module IgSNPer
                             continue
                         end
                         groups = extract_groups_and_subgroups(info["FREQ"])
-                        
+
                         variant_found = false
-                        for dataset in ["1000Genomes", "GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq"]
-                            if haskey(groups, dataset) && has_common(groups[dataset], ref, alt, variant_nt)
-                                push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
-                                variant_found = true
-                                break
+                        uncommon_variant_found = []
+                        for dataset in ["1000Genomes", "GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq","SGDP_PRJ"]
+                            if haskey(groups, dataset)
+                                # @info "rs$(info["RS"]) in $dataset with frequencies $(groups[dataset])"
+                                if has_common(groups[dataset], ref, alt, variant_nt, threshold=threshold)
+                                    push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
+                                    variant_found = true
+                                    break
+                                else
+                                    push!(uncommon_variant_found, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
+                                end
                             end
                         end
                         if variant_found == true
                             # No need to add more rows with the same rsid given that we have already found it
                             break
+                        elseif length(uncommon_variant_found) > 0
+                            push!(variant_rows, first(uncommon_variant_found))
                         else
                             # Exceeded all datasets for this variant - there are no SNPs for this position above threshold
                             push!(variant_rows, (query_name, "rsUNK", "-", "-", variant_pos, variant_pos + genomic_position-1, variant_nt, "-", "-", [0.0], String(aln_query[j]), String(aln_ref[j])))
@@ -410,8 +418,8 @@ module IgSNPer
                             # Collapse later
                             continue
                         end
-                    end
-                end
+                    end # End of for loop for vcf_vars
+                end # End of for loop for variant_pos
             end
         end
         var_df = DataFrame(variant_rows, ["allele_name","rsid","dbSNP", "evidence", "aln_pos","genome_pos","query_variant","vcf_ref","vcf_alt","freq","aln_query","aln_ref"])
@@ -426,4 +434,34 @@ module IgSNPer
         end
     end
 
+    function classify_variants(all_variants_df::DataFrame; threshold=0.0001)
+        common_rows = []
+        for group in groupby(all_variants_df, :allele_name)
+            uncommons = Dict{Int, String}()
+            commons = Dict{Int, String}()
+            for row in eachrow(group)
+                for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
+                    if v == row.query_variant
+                        key = row.aln_pos
+                        value = "$(row.rsid)($(row.query_variant):$(key),$(row.genome_pos))"
+                        if c > threshold
+                            haskey(commons, key) || (commons[key] = value)
+                        else
+                            haskey(uncommons, key) || (uncommons[key] = value)
+                        end
+                    end
+                end 
+            end
+
+            # Resolve conflicts between common and uncommon entries
+            filter!(kv -> !haskey(commons, kv.first), uncommons)
+            # Convert dictionaries to sorted lists and join them
+            uncommons_str = join(values(sort(uncommons)), ";")
+            commons_str = join(values(sort(commons)), ';')
+
+            push!(common_rows, (group.allele_name[1], length(uncommons), uncommons_str, length(commons), commons_str))
+        end
+
+        return DataFrame(common_rows, [:allele_name, :uncommon_count, :uncommon_str, :common_count, :common_str])
+    end
 end
