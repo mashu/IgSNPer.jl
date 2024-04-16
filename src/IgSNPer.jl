@@ -323,48 +323,57 @@ module IgSNPer
             genomic_position = aligned_positions[j]
             # If there is no single variant associated with this sequence, then it's the same as the reference
             if length(variants) == 0
-                push!(variant_rows, (query_name, "", "", "Assembly", 0, genomic_position-1, "", "", "", [1.0], String(aln_query[j]), String(aln_ref[j])))
+                push!(variant_rows, (query_name, "", "", "Assembly", 0, genomic_position, "", "", "", [1.0], String(aln_query[j]), String(aln_ref[j])))
                 @info "Assembly sequence - no variants found for $query_name"
             else
+                # Iterate variants for each position
                 for (variant_pos, variant_nt) in variants
+                    # Filter only to the variants for the same position
                     vcf_vars = filter(x->x.pos == variant_pos + genomic_position-1, variant_records)
+                    variant_found = false
+                    # Iterate variants for the same position
                     for vcf_var in vcf_vars
                         ref = vcf_var.ref
                         alt = vcf_var.alt
                         info = vcf_var.info
-                        if !haskey(info, "FREQ") || !haskey(info, "dbSNPBuildID") || !haskey(info, "RS")
-                            @warn "No required filed FREQ, dbSNPBuildID or RS for $(vcf_var.rsid) - skipping"
+                        # Skip no suitable variants
+                        if !haskey(info, "FREQ") || !haskey(info, "RS")
+                            @warn "No required filed FREQ or RS for $(vcf_var.rsid) at $(vcf_var.pos) ($variant_pos) - skipping"
                             continue
                         end
+                        # Allow for missing dbSNPBuildID field, not to classify valid rsid as unknown
+                        info["dbSNPBuildID"] = get(info, "dbSNPBuildID", "")
+
+                        # Extract groups
                         groups = extract_groups_and_subgroups(info["FREQ"])
 
-                        variant_found = false
                         uncommon_variant_found = []
+                        dataset_found = false
+                        # Iterate datasets for this variant
                         for dataset in ["1000Genomes", "GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq","SGDP_PRJ"]
                             if haskey(groups, dataset)
-                                # @info "rs$(info["RS"]) in $dataset with frequencies $(groups[dataset])"
                                 if has_common(groups[dataset], ref, alt, variant_nt, threshold=threshold)
                                     push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
+                                    dataset_found = true
                                     variant_found = true
                                     break
                                 else
                                     push!(uncommon_variant_found, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
+                                    variant_found = true
                                 end
                             end
                         end
-                        if variant_found == true
+                        if dataset_found == true
                             # No need to add more rows with the same rsid given that we have already found it
                             break
                         elseif length(uncommon_variant_found) > 0
                             push!(variant_rows, first(uncommon_variant_found))
-                        else
-                            # Exceeded all datasets for this variant - there are no SNPs for this position above threshold
-                            push!(variant_rows, (query_name, "rsUNK", "-", "-", variant_pos, variant_pos + genomic_position-1, variant_nt, "-", "-", [0.0], String(aln_query[j]), String(aln_ref[j])))
-                            # Continue to see if there are more rsids for the same position (yes it can happen)
-                            # Collapse later
-                            continue
                         end
                     end # End of for loop for vcf_vars
+                    if variant_found == false
+                        @info "No variant found for $query_name at position $variant_pos"
+                        push!(variant_rows, (query_name, "rsUNK", "-", "-", variant_pos, variant_pos + genomic_position-1, variant_nt, "-", "-", [0.0], String(aln_query[j]), String(aln_ref[j])))
+                    end
                 end # End of for loop for variant_pos
             end
         end
@@ -399,7 +408,7 @@ module IgSNPer
                 end 
             end
 
-            # Resolve conflicts between common and uncommon entries
+            # Resolve conflicts between common and uncommon entries (because of multiple variants and datasets one position can be both common and uncommon)
             filter!(kv -> !haskey(commons, kv.first), uncommons)
             # Convert dictionaries to sorted lists and join them
             uncommons_str = join(values(sort(uncommons)), ";")
@@ -429,15 +438,16 @@ module IgSNPer
         return String(mutable_sequence)
     end
 
-
     function cigar_like(query::String, ref::String)
         cigar = Vector{String}()
-        for (i,(q,r)) in enumerate(zip(query, ref))
+        query_rev = String(reverse_complement(LongDNA{4}(query)))
+        ref_rev = String(reverse_complement(LongDNA{4}(ref)))
+        for (i,(q,r)) in enumerate(zip(query_rev, ref_rev))
             if q != r
-                push!(cigar, "$(i)$(q)")
+                push!(cigar, "$(i)$(q)") # Position must be +1 because its 1-based
             end
         end
-        join(cigar, "")
+        join(cigar, "_")
     end
 
     function parse_commandline()
@@ -488,7 +498,7 @@ module IgSNPer
             for (name, seq) in query_mut
                 @info "Mutating sequence $name x $mutations times..."
                 mutated_seq = mutate_sequence(seq, mutations)
-                name = name * "_MUT$(cigar_like(seq, mutated_seq))"
+                name = name * "_MUT_$(cigar_like(mutated_seq, seq))"
                 push!(query, (name, mutated_seq))
             end
         end

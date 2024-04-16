@@ -157,7 +157,7 @@ using VariantCallFormat
         sam_records = read_sam(sam_name)
         vcf_records = read_vcf(vcf_name)
         scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref)
-        @test size(scored) == (1, 12)
+        @test size(scored) == (3, 12)
     end
 
     @testset "remove_common_keys!" begin
@@ -172,6 +172,6 @@ using VariantCallFormat
     end
 
     @testset "cigar_like" begin  
-        @test cigar_like("ABDDF","ABCDE") == "3D5F"
+        @test cigar_like("ATGCATGC","ATGGATAC") == "2C_5G"
     end
 end
