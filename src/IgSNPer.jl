@@ -171,11 +171,12 @@ module IgSNPer
         aligned_ref = Vector{String}()
         aligned_var = Vector{Vector{Tuple{Int,String}}}()
         query_records = read_fasta(query_file)
-        ref_seq = last(first(read_fasta(ref_file)))
+        ref_seq = uppercase.(last(first(read_fasta(ref_file))))
         for (query_name, query_record) in query_records 
             query_seq = String(reverse_complement(LongDNA{4}(query_record)))
             # Alignment
             aln = alignment(pairalign(SemiGlobalAlignment(), query_seq, ref_seq, scoremodel))
+            @info "Realigned query: $query_name\n$aln"
             query_alignments = Vector{typeof(query_seq)}()
             ref_alignments = Vector{typeof(ref_seq)}()
             for (s, r) in collect(aln)
@@ -350,7 +351,7 @@ module IgSNPer
                         uncommon_variant_found = []
                         dataset_found = false
                         # Iterate datasets for this variant
-                        for dataset in ["1000Genomes", "GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq","SGDP_PRJ"]
+                        for dataset in ["1000Genomes", "GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq"] #, "SGDP_PRJ"]
                             if haskey(groups, dataset)
                                 if has_common(groups[dataset], ref, alt, variant_nt, threshold=threshold)
                                     push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
@@ -532,16 +533,6 @@ module IgSNPer
             scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref)
             push!(grouped_scores, scored)
             CSV.write(variants_name, scored, delim='\t')
-            # Verified that SNP positions are correct for 
-            # 85 106641645 rs368426916 IGHV1-18*01_S2706
-            # 201 106641761 rs72695948 IGHV1-18*04
-            # Checking 85 why it's UNK, I see rs368426916
-            # Which is
-            # NC_000014.8	106641645	rs368426916	G	A,C,T	.	.	RS=368426916;dbSNPBuildID=138;SSR=0;VC=SNV;GNO;FREQ=ExAC:1,1.659e-05,.,.|GoESP:0.9999,7.842e-05,.,.|TOPMED:1,7.556e-06,.,.|dbGaP_PopFreq:1,0,0,.
-            # Ref is G, sequence has A, but frequencis in the file are below the threshold
-    
-            # Verified single deletions for rs200990416 in IGHV3-49*04_S4009 at position aln=77, genome=107013012
-            # Additional code handles only VC=DEL but not INDELs
         end
         all_variants_df = vcat(grouped_scores...)
         transform!(all_variants_df, :allele_name => ByRow(x -> split(x, '*')[1]) => :gene)
