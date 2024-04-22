@@ -310,7 +310,7 @@ module IgSNPer
         any((c >= threshold) && (v == variant_nt) for (v, c) in zip([ref, alt...], groups))
     end
 
-    function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, threshold=0.0001)    
+    function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gene_start; threshold=0.0001)    
         # Use custom records so gaps match dashes
         variant_records = create_records(vcf_records)
     
@@ -321,7 +321,10 @@ module IgSNPer
             variants = aln_pos[j]
             query_name = aligned_names[j]
             @info "Query name $query_name"
-            genomic_position = aligned_positions[j]
+            gene_name = first(split(query_name, "*"))  # This needs to be done via some wrapper checking that this parses safely
+            genomic_position = gene_start[gene_name] # Fix the issue with unmapped SAM records
+            aligned_positions[j] != genomic_position && (@warn "Genomic position mismatch for $query_name: $aligned_positions[j] vs $genomic_position")
+            @info "Genomic position $genomic_position"
             # If there is no single variant associated with this sequence, then it's the same as the reference
             if length(variants) == 0
                 push!(variant_rows, (query_name, "", "", "Assembly", 0, genomic_position, "", "", "", [1.0], String(aln_query[j]), String(aln_ref[j])))
