@@ -154,9 +154,10 @@ using VariantCallFormat
         aln_pos = [[(1, "T"), (2, "G")], []]
         aln_query = ["T", "G", "G", "T", "A"]
         aln_ref = ["A", "C", "G", "T", "A"]
+        start = Dict("A"=>1, "B"=>1)
         sam_records = read_sam(sam_name)
         vcf_records = read_vcf(vcf_name)
-        scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref)
+        scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, start)
         @test size(scored) == (3, 12)
     end
 

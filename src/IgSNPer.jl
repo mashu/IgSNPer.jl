@@ -354,7 +354,7 @@ module IgSNPer
                         uncommon_variant_found = []
                         dataset_found = false
                         # Iterate datasets for this variant
-                        for dataset in ["1000Genomes", "GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq"] #, "SGDP_PRJ"]
+                        for dataset in ["1000Genomes", "GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq", "KOREAN"] #, "SGDP_PRJ"]
                             if haskey(groups, dataset)
                                 if has_common(groups[dataset], ref, alt, variant_nt, threshold=threshold)
                                     push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
