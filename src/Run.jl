@@ -14,14 +14,17 @@ using ArgParse
 using Random
 
 json_data = load_json_file("mapping.json")
-#input_fasta = "data/V_APRIL_15.fasta"
-input_fasta = "data/DJ_APRIL_17.fasta"
+input_fasta = "data/V_APRIL_15.fasta"
+#input_fasta = "data/DJ_APRIL_17.fasta"
 input_tsv = "data/coordinates_april17.tsv.csv"
-#output_tsv = "V_APRIL_15.tsv"
-output_tsv = "DJ_APRIL_17.tsv"
+output_tsv = "V_APRIL_15+IMGT.tsv"
+#output_tsv = "DJ_APRIL_17.tsv"
 
 threshold = 0.0001
 mutations = 6
+
+IMGT = read_fasta("/home/mateusz/Downloads/IMGT_EXCL_FOR_SNYPER.fasta")
+IMGT = map(x->("$(x[1])_IMGT", x[2]), IMGT)
 
 # Usage
 query = read_fasta(input_fasta)
@@ -36,6 +39,7 @@ if (mutations > 0) && (mutated_sequences > 0)
         push!(query, (name, mutated_seq))
     end
 end
+query = vcat(query, IMGT)
 coordinates = read_tsv(input_tsv)
 chromosomes, start_coords, stop_coords = extract_coordinates(String.(coordinates.coordinates))
 coordinates[!, :chromosome] = chromosomes
