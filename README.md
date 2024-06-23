@@ -128,6 +128,27 @@ This script will download the necessary files if they don't exist and then run t
 
 IgSNPer uses data from selected datasets in dbSNP, including 1000Genomes, GnomAD, ExAC, TOPMED, TOMMO, dbGaP_PopFreq, and KOREAN.
 
+## Input Requirements
+
+1. A `mapping.json` file that maps specific genomic identifiers to chromosomes.
+
+2. A list of coordinates in TSV format (`coordinates.tsv`) with the following mandatory columns:
+   - `gene`: The name of the gene (e.g., IGHV1-18)
+   - `coordinates`: The genomic coordinates in the format chromosome:start-end (e.g., 14:106641561-106641856)
+   - `assembly`: The genome assembly version (e.g., 37 for GRCh37 or 38 for GRCh38)
+
+   Example content of `coordinates.tsv`:
+   ```
+   gene	coordinates	assembly
+   IGHV1-18	14:106641561-106641856	37
+   IGHV1-2	14:106452669-106452964	37
+   IGHV1-24	14:106733142-106733437	37
+   IGHV1-3	14:106471244-106471539	37
+   ```
+   Where assembly is a numeric value either 37 or 38.
+
+3. Sequences to be validated in standard FASTA format, with identifiers matching genes in the TSV coordinates file.
+
 ## Output Files and Content
 IgSNPer generates several output files during its analysis:
 
