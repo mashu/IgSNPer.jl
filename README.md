@@ -37,6 +37,7 @@ cd IgSNPer.jl
 1. Download required data:
 
 Run the provided bash script (see below) to download necessary genome and VCF files.
+
 2. Run IgSNPer:
 ```bash
 julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); IgSNPer.julia_main()' -- data/test_V.fasta data/coordinates.tsv common.tsv
