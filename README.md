@@ -83,7 +83,14 @@ This script will download the necessary files if they don't exist and then run t
 
 ## Data Sources
 
-IgSNPer uses data from selected datasets in dbSNP, including 1000Genomes, GnomAD, ExAC, TOPMED, TOMMO, dbGaP_PopFreq, and KOREAN.
+IgSNPer uses data from selected datasets in dbSNP 155, including:
+- 1000Genomes (2504 samples, 26 populations)
+- GnomAD (71702 samples)
+- ExAC (60706 samples)
+- TOPMED (158000 samples)
+- TOMMO (3552 samples)
+- dbGaP_PopFreq (> 1milion samples)
+- KOREAN (1465 samples)
 
 ## Input Requirements
 
