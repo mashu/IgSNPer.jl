@@ -400,28 +400,33 @@ module IgSNPer
             commons = Dict{Int, String}()
             for row in eachrow(group)
                 for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
-                    if v == row.query_variant
-                        key = row.aln_pos
-                        value = "$(row.rsid)($(row.query_variant):$(key),$(row.genome_pos))"
-                        if c > threshold
-                            haskey(commons, key) || (commons[key] = value)
-                        else
-                            haskey(uncommons, key) || (uncommons[key] = value)
+                    if ((v == row.query_variant) && (c > threshold))
+                         # Only one SNP per position when dececided if its common or uncommon
+                        if !haskey(commons, row.aln_pos)
+                            commons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
+                        end
+                    else#if (v == row.query_variant)
+                        # Only one SNP per position when dececided if its common or uncommon
+                        if !haskey(uncommons, row.aln_pos)
+                            uncommons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
                         end
                     end
-                end 
+                end
             end
-
-            # Resolve conflicts between common and uncommon entries (because of multiple variants and datasets one position can be both common and uncommon)
-            filter!(kv -> !haskey(commons, kv.first), uncommons)
-            # Convert dictionaries to sorted lists and join them
-            uncommons_str = join(values(sort(uncommons)), ";")
-            commons_str = join(values(sort(commons)), ';')
-
-            push!(common_rows, (group.allele_name[1], length(uncommons), uncommons_str, length(commons), commons_str))
+            # Sort
+            uncommons = sort(uncommons)
+            commons = sort(commons)
+            # Filter out common variants if they end-up in both categories
+            remove_common_keys!(uncommons, commons)
+            # Join the results
+            uncommons_str = join(values(uncommons),";")
+            uncommon_length = length(uncommons)
+            commons_str = join(values(commons),';')
+            push!(common_rows, (group.allele_name[1], uncommon_length, uncommons_str, length(commons), commons_str))
         end
-
-        return DataFrame(common_rows, [:allele_name, :uncommon_count, :uncommon_str, :common_count, :common_str])
+        common_df = DataFrame(common_rows,[:allele_name, :uncommon, :uncommon_str, :common, :common_str])
+        
+        return common_df
     end
 
     function mutate_sequence(sequence::String, num_mutations::Int)
@@ -454,7 +459,7 @@ module IgSNPer
         join(cigar, "_")
     end
 
-    function parse_commandline()
+    function parse_commandline(args)
         s = ArgParseSettings()
         @add_arg_table! s begin
             "fasta"
@@ -481,12 +486,11 @@ module IgSNPer
                 default = 10
                 arg_type = Int
         end
-    
-        return parse_args(s)
+        return parse_args(args, s)
     end
     
     function real_main(args=[])
-        parsed_args = parse_commandline()
+        parsed_args = parse_commandline(args)
         json_data = load_json_file(parsed_args["json"])
         input_fasta = parsed_args["fasta"]
         input_tsv = parsed_args["tsv"]
@@ -497,6 +501,7 @@ module IgSNPer
 
         # Usage
         query = read_fasta(input_fasta)
+        new_query = Vector{Tuple{String, String}}()
         if (mutations > 0) && (mutated_sequences > 0)
             query_mut = query[rand(1:length(query), mutated_sequences)]
             for (name, seq) in query_mut
@@ -506,11 +511,13 @@ module IgSNPer
                 push!(query, (name, mutated_seq))
             end
         end
+        query = vcat(query)#, IMGT)
         coordinates = read_tsv(input_tsv)
         chromosomes, start_coords, stop_coords = extract_coordinates(String.(coordinates.coordinates))
         coordinates[!, :chromosome] = chromosomes
         coordinates[!, :start_coord] = start_coords
         coordinates[!, :stop_coord] = stop_coords
+        start_coords = Dict(eachrow(coordinates[:,[:gene,:start_coord]]))
     
         df_joined = join_and_report_missing(coordinates, query)
         grouped = groupby(df_joined, [:assembly, :chromosome, :start_coord, :stop_coord, :gene])
@@ -533,12 +540,13 @@ module IgSNPer
             aln_name, aln_query, aln_ref, aln_pos = realign_to_reference(query_name, reference_name)
             sam_records = read_sam(sam_name)
             vcf_records = read_vcf(vcf_name)
-            scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref)
+            scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, start_coords)
             push!(grouped_scores, scored)
             CSV.write(variants_name, scored, delim='\t')
         end
         all_variants_df = vcat(grouped_scores...)
         transform!(all_variants_df, :allele_name => ByRow(x -> split(x, '*')[1]) => :gene)
+
         common_df = classify_variants(all_variants_df, threshold=threshold)
         @info "Writing output to $output_tsv"
         CSV.write(output_tsv, common_df, delim='\t')

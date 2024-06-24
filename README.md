@@ -67,53 +67,10 @@ julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); 
     - [JSON](mapping.json) Maps chromosomes to their identifiers and provides locations of downloaded data.
 
 # Additional scripts
-Now, here's a convinence script bash script to download the necessary data and run the analysis:
+Convinence bash script to download the necessary data and run the analysis is also provided `run_igsnper.sh`
 
-```bash
-#!/bin/bash
-
-# Function to download file if it doesn't exist
-download_if_not_exists() {
-    local url=$1
-    local filename=$2
-    
-    if [ ! -f "$filename" ]; then
-        echo "Downloading $filename..."
-        wget -O "$filename" "$url"
-    else
-        echo "$filename already exists. Skipping download."
-    fi
-}
-
-# Create data directory if it doesn't exist
-mkdir -p data
-
-# Download genome assemblies
-download_if_not_exists "ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.25_GRCh37.p13/GCF_000001405.25_GRCh37.p13_genomic.fna.gz" "data/GRCh37.fna.gz"
-download_if_not_exists "ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.fna.gz" "data/GRCh38.fna.gz"
-
-# Download VCF files
-download_if_not_exists "https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.25.gz" "data/GCF_000001405.25.gz"
-download_if_not_exists "https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.40.gz" "data/GCF_000001405.40.gz"
-
-# Download mapping.json
-download_if_not_exists "https://raw.githubusercontent.com/yourusername/IgSNPer/main/mapping.json" "data/mapping.json"
-
-# Check if all required files are available
-if [ -f "data/GRCh37.fna.gz" ] && [ -f "data/GRCh38.fna.gz" ] && [ -f "data/GCF_000001405.25.gz" ] && [ -f "data/GCF_000001405.40.gz" ] && [ -f "data/mapping.json" ]; then
-    echo "All required files are available. Running analysis..."
-    
-    # Run the analysis
-    julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); IgSNPer.julia_main()' -- data/test_V.fasta data/coordinates.tsv common.tsv
-else
-    echo "Some required files are missing. Please check the downloads and try again."
-fi
-```
-To use this script:
-
-1. Save it as run_igsnper.sh in the root directory of the IgSNPer project.
-2. Make it executable: chmod +x run_igsnper.sh
-3. Run it: ./run_igsnper.sh
+1. Make it executable: chmod +x run_igsnper.sh
+2. Run it: ./run_igsnper.sh IGHV.fasta
 
 This script will download the necessary files if they don't exist and then run the analysis if all required files are available.
 
@@ -156,8 +113,8 @@ IgSNPer generates several output files during its analysis:
     - Contains mappings of gene names to their locations.
     - Columns: gene name, location
 2. _query.fa:
-    - FASTA files containing subsets of sequences matching each gene.
 3. _reference.fa:
+    - FASTA files containing subsets of sequences matching each gene.
     - FASTA files containing extracted genomic sequences for each gene.
 4. _variants.tsv:
     - TSV files containing all SNPs available from the VCF files of the dbSNP database for each gene.

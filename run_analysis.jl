@@ -1,4 +1,8 @@
-include("IgSNPer.jl")
+#
+# This script is not the part of regular IgSNPer.jl package. 
+# It is a script that uses the IgSNPer.jl package to perform the analysis of the V and DJ regions of the IgH locus for the manuscript.
+#
+include("src/IgSNPer.jl")
 using .IgSNPer
 using FASTX
 using CSV
