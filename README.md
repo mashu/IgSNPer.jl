@@ -82,15 +82,14 @@ This script will download the necessary files if they don't exist and then run t
 4. **Variant Reporting**: Variants are classified as common or uncommon based on population frequencies.
 
 ## Data Sources
-
-IgSNPer uses data from selected datasets in dbSNP 155, including:
-- 1000Genomes (2504 samples, 26 populations)
-- GnomAD (71702 samples)
-- ExAC (60706 samples)
-- TOPMED (158000 samples)
-- TOMMO (3552 samples)
-- dbGaP_PopFreq (> 1milion samples)
-- KOREAN (1465 samples)
+IgSNPer uses dbSNP build 156 for humans, which contains 1,130,597,309 RS calls in total. Of these, 33,714,196 are on chromosome 14, where IGH genes are located. This dbSNP build incorporates data from various population databases, including:
+- 1000Genomes: The 1000 Genomes dataset contains data for 2,504 individuals from 26 populations.
+- GnomAD: A catalog containing 602M SNVs and 105M indels based on the whole-genome sequencing of 71,702 samples mapped to the GRCh38
+- ExAC: The Exome Aggregation Consortium (ExAC) dataset contains 60,706 unrelated individuals sequenced as part of various disease-specific and population genetic studies.
+- TOPMED: The TOPMED dataset contains freeze 8 panel that includes about 158,000 individuals. The approximate ethnic breakdown is European(41%), African (31%), Hispanic or Latino (15%), East Asian (9%), and unknown (4%) ancestry.
+- TOMMO: An allele frequency panel of 8380 Japanese individuals.
+- dbGaP_PopFreq: A new source of dbGaP aggregated frequency data (>1 Million Subjects) provided by dbSNP.
+- KOREAN: 1465 Korean individuals
 
 ## Input Requirements
 
