@@ -172,6 +172,7 @@ module IgSNPer
         aligned_var = Vector{Vector{Tuple{Int,String}}}()
         query_records = read_fasta(query_file)
         ref_seq = uppercase.(last(first(read_fasta(ref_file))))
+        ref_length = length(ref_seq)
         for (query_name, query_record) in query_records 
             query_seq = String(reverse_complement(LongDNA{4}(query_record)))
             # Alignment
@@ -199,7 +200,14 @@ module IgSNPer
             if length(query_alignments) >  length(filter(x->x != "-", query_alignments))
                 insertion_nts, updated_ref, updated_query = ins2nt(join(ref_alignments), join(query_alignments))
                 for (pos, ins_nt) in insertion_nts
-                    push!(variation_pos, (pos, "-"^length(ins_nt)))
+                    if (pos > 1) && (pos+length(ins_nt) < ref_length) # test if the insertion is not at the beginning or at the end and if that's the case add gaps individualy
+                        push!(variation_pos, (pos, "-"^length(ins_nt)))
+                    else
+                        # Gaps are added invidiually if this occurs at 5' or 3' end as we assume edge cases are real
+                        for (i, nt) in enumerate(ins_nt)
+                            push!(variation_pos, (pos+i-1, "-")) # Minus one as this is at current position
+                        end
+                    end
                 end
                 # We cannot update the alignments as these do not disturb the lengths
             end
@@ -319,6 +327,8 @@ module IgSNPer
         variant_rows = []
         for j in eachindex(sam_records)
             variants = aln_pos[j]
+            #@info "HERE"
+            #@info variants
             query_name = aligned_names[j]
             @info "Query name $query_name"
             gene_name = first(split(query_name, "*"))  # This needs to be done via some wrapper checking that this parses safely
@@ -366,6 +376,11 @@ module IgSNPer
                                     variant_found = true
                                 end
                             end
+                        end
+                        if haskey(info, "COMMON")
+                            push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", "COMMON", variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, ones(length(alt)+1), String(aln_query[j]), String(aln_ref[j])))
+                            dataset_found = true
+                            variant_found = true
                         end
                         if dataset_found == true
                             # No need to add more rows with the same rsid given that we have already found it
@@ -483,7 +498,7 @@ module IgSNPer
                 default = 5
             "--num_mutated_sequences", "-m"
                 help = "Number of mutated sequences to add to the query"
-                default = 10
+                default = 0
                 arg_type = Int
         end
         return parse_args(args, s)
