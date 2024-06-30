@@ -82,7 +82,7 @@ Files must be manually indexed after downloading (one time only):
 Convinence bash script to download the necessary data and run the analysis is also provided `run_igsnper.sh`
 
 1. Make it executable: chmod +x run_igsnper.sh
-2. Run it: ./run_igsnper.sh IGHV.fasta
+2. Run it: ./run_igsnper.sh IGHV.fasta IGHV-output.tsv
 
 This script will download the necessary files if they don't exist and then run the analysis if all required files are available.
 
