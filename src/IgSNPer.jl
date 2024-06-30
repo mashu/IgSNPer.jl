@@ -563,6 +563,7 @@ module IgSNPer
         transform!(all_variants_df, :allele_name => ByRow(x -> split(x, '*')[1]) => :gene)
 
         common_df = classify_variants(all_variants_df, threshold=threshold)
+        sort!(common_df, :uncommon, rev=true)
         @info "Writing output to $output_tsv"
         CSV.write(output_tsv, common_df, delim='\t')
     end

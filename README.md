@@ -66,6 +66,18 @@ julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); 
 - Mapping file 
     - [JSON](mapping.json) Maps chromosomes to their identifiers and provides locations of downloaded data.
 
+Files must be manually indexed after downloading (one time only):
+```bash
+ gzip -d data/GCF_000001405.25_GRCh37.p13_genomic.fna.gz
+ bgzip data/GCF_000001405.25_GRCh37.p13_genomic.fna
+ samtools faidx data/GCF_000001405.25_GRCh37.p13_genomic.fna.gz
+ gzip -d data/GCF_000001405.40_GRCh38.p14_genomic.fna.gz
+ bgzip data/GCF_000001405.40_GRCh38.p14_genomic.fna
+ samtools faidx data/GCF_000001405.40_GRCh38.p14_genomic.fna.gz
+ bcftools index data/GCF_000001405.25.gz
+ bcftools index data/GCF_000001405.25.gz
+```
+
 # Additional scripts
 Convinence bash script to download the necessary data and run the analysis is also provided `run_igsnper.sh`
 
