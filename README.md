@@ -40,13 +40,13 @@ Run the provided bash script (see below) to download necessary genome and VCF fi
 
 2. Run IgSNPer:
 ```bash
-julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); IgSNPer.julia_main()' -- data/test_V.fasta data/coordinates.tsv common.tsv
+julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); IgSNPer.julia_main()' -- data/YOUR_V.fasta data/coordinates.tsv OUTPUT_V.tsv
 ```
 This command will:
 
 - Download necessary dependencies
-- Run the analysis on test_V.fasta using coordinates.tsv
-- Save the result to common.tsv
+- Run the analysis on `YOUR_V.fasta` using `coordinates.tsv`
+- Save the result to `OUTPUT_V.tsv`
 
 3. For help and additional options:
 ```bash
