@@ -34,9 +34,7 @@ git clone https://gitlab.com/gkhlab/IgSNPer.jl.git
 cd IgSNPer.jl
 ```
 ## Usage
-1. Download required data:
-
-Run the provided bash script (see below) to download necessary genome and VCF files.
+1. Download required data as in required files: genomes, variant calls, and mapping file. After that following indexing instructions (below in required files section).
 
 2. Run IgSNPer:
 ```bash
@@ -55,13 +53,24 @@ julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); 
 ❗ Note: The double dash (--) is necessary to pass arguments to the program instead of the Julia compiler.
 
 ## Required files
+Files must be placed in a `data/` folder in the root directory of the project.
 - Genome assemblies:
     - [GCF_000001405.25_GRCh37.p13 (GRCh37)](ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.25_GRCh37.p13/GCF_000001405.25_GRCh37.p13_genomic.fna.gz)
     - [GCF_000001405.40_GRCh38.p14 (GRCh38)](ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.fna.gz)
+    or alternatively from `data/` folder run:
+    ```bash
+    wget -P data/ ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.25_GRCh37.p13/GCF_000001405.25_GRCh37.p13_genomic.fna.gz
+    wget -P data/ ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.fna.gz
+    ```
 
 - Variant calls (VCF)
     - [GCF_000001405.25.gz (GRCh37)](https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.25.gz)
     - [GCF_000001405.40.gz (GRCh38)](https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.40.gz)
+    or alternatively from `data/` folder run:
+    ```bash
+    wget -P data/ https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.25.gz
+    wget -P data/ https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.40.gz
+    ```
 
 - Mapping file 
     - [JSON](mapping.json) Maps chromosomes to their identifiers and provides locations of downloaded data.
