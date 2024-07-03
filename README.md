@@ -84,7 +84,7 @@ Files must be manually indexed after downloading (one time only):
  bgzip data/GCF_000001405.40_GRCh38.p14_genomic.fna
  samtools faidx data/GCF_000001405.40_GRCh38.p14_genomic.fna.gz
  bcftools index data/GCF_000001405.25.gz
- bcftools index data/GCF_000001405.25.gz
+ bcftools index data/GCF_000001405.40.gz
 ```
 
 # Additional scripts
