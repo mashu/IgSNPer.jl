@@ -34,7 +34,7 @@ git clone https://gitlab.com/gkhlab/IgSNPer.jl.git
 cd IgSNPer.jl
 ```
 ## Usage
-1. Download required data as in required files: genomes, variant calls, and mapping file. After that following indexing instructions (below in required files section).
+1. Download required data as in required files: genomes and variant calls. After that following indexing instructions (below in required files section).
 
 2. Run IgSNPer:
 ```bash
@@ -73,7 +73,7 @@ Files must be placed in a `data/` folder in the root directory of the project.
     ```
 
 - Mapping file 
-    - [JSON](mapping.json) Maps chromosomes to their identifiers and provides locations of downloaded data.
+    - [JSON](mapping.json) Maps chromosomes to their identifiers and provides locations of downloaded data (already provided in the git repository).
 
 Files must be manually indexed after downloading (one time only):
 ```bash
@@ -114,7 +114,7 @@ IgSNPer uses dbSNP build 156 for humans, which contains 1,130,597,309 RS calls i
 
 ## Input Requirements
 
-1. A `mapping.json` file that maps specific genomic identifiers to chromosomes.
+1. A `mapping.json` file that maps specific genomic identifiers to chromosomes (provided in the git repository along with the project)
 
 2. A list of coordinates in TSV format (`coordinates.tsv`) with the following mandatory columns:
    - `gene`: The name of the gene (e.g., IGHV1-18)
