@@ -57,7 +57,7 @@ Files must be placed in a `data/` folder in the root directory of the project.
 - Genome assemblies:
     - [GCF_000001405.25_GRCh37.p13 (GRCh37)](ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.25_GRCh37.p13/GCF_000001405.25_GRCh37.p13_genomic.fna.gz)
     - [GCF_000001405.40_GRCh38.p14 (GRCh38)](ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.fna.gz)
-    or alternatively from `data/` folder run:
+    or alternatively run:
     ```bash
     wget -P data/ ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.25_GRCh37.p13/GCF_000001405.25_GRCh37.p13_genomic.fna.gz
     wget -P data/ ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.fna.gz
@@ -66,7 +66,7 @@ Files must be placed in a `data/` folder in the root directory of the project.
 - Variant calls (VCF)
     - [GCF_000001405.25.gz (GRCh37)](https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.25.gz)
     - [GCF_000001405.40.gz (GRCh38)](https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.40.gz)
-    or alternatively from `data/` folder run:
+    or alternatively run:
     ```bash
     wget -P data/ https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.25.gz
     wget -P data/ https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.40.gz
