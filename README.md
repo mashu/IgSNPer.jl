@@ -33,9 +33,8 @@ Clone the repository:
 git clone https://gitlab.com/gkhlab/IgSNPer.jl.git
 cd IgSNPer.jl
 ```
-## Usage
+## Running manually
 1. Download required data as in required files: genomes and variant calls. After that following indexing instructions (below in required files section).
-
 2. Run IgSNPer:
 ```bash
 julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); IgSNPer.julia_main()' -- data/YOUR_V.fasta data/coordinates.tsv OUTPUT_V.tsv
@@ -87,11 +86,11 @@ Files must be manually indexed after downloading (one time only):
  bcftools index data/GCF_000001405.40.gz
 ```
 
-# Additional scripts
-Convinence bash script to download the necessary data and run the analysis is also provided `run_igsnper.sh`
+# Automatic analsysis
+Convinence bash script to download the necessary data, recompress, index and run the analysis is also provided `run_igsnper.sh`
 
-1. Make it executable: chmod +x run_igsnper.sh
-2. Run it: ./run_igsnper.sh IGHV.fasta IGHV-output.tsv
+1. Make it executable: `chmod +x run_igsnper.sh`
+2. Run it: `./run_igsnper.sh IGHV.fasta IGHV-output.tsv`
 
 This script will download the necessary files if they don't exist and then run the analysis if all required files are available.
 
