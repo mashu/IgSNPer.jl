@@ -13,6 +13,49 @@ download_if_not_exists() {
     fi
 }
 
+# Function to check if a file is in block gzip format
+is_bgzipped() {
+    local file=$1
+    if [ "$(od -An -N4 -t x1 "$file" | tr -d ' \n')" = "1f8b0804" ]; then
+        return 0  # File is gzipped
+    else
+        return 1  # File is not gzipped
+    fi
+}
+
+# Function to process FASTA files (uncompress, recompress, index)
+process_fasta() {
+    local filename=$1
+    local basename=${filename%.gz}
+    
+    if ! is_bgzipped "$filename"; then
+        echo "Uncompressing and recompressing $filename to block gzip format..."
+        gzip -d "$filename"
+        bgzip "$basename"
+    else
+        echo "$filename is already in block gzip format."
+    fi
+    
+    if [ ! -f "${filename}.fai" ]; then
+        echo "Indexing $filename..."
+        samtools faidx "$filename"
+    else
+        echo "Index for $filename already exists."
+    fi
+}
+
+# Function to process VCF files (index)
+process_vcf() {
+    local filename=$1
+    
+    if [ ! -f "${filename}.csi" ]; then
+        echo "Indexing $filename..."
+        bcftools index "$filename"
+    else
+        echo "Index for $filename already exists."
+    fi
+}
+
 # Check if a FASTA file is provided as an argument
 if [ $# -eq 0 ]; then
     echo "Please provide a FASTA file as an argument."
@@ -37,6 +80,14 @@ download_if_not_exists "ftp://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/G
 # Download VCF files
 download_if_not_exists "https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.25.gz" "data/GCF_000001405.25.gz"
 download_if_not_exists "https://ftp.ncbi.nih.gov/snp/latest_release/VCF/GCF_000001405.40.gz" "data/GCF_000001405.40.gz"
+
+# Process FASTA files
+process_fasta "data/GCF_000001405.25_GRCh37.p13_genomic.fna.gz"
+process_fasta "data/GCF_000001405.40_GRCh38.p14_genomic.fna.gz"
+
+# Process VCF files
+process_vcf "data/GCF_000001405.25.gz"
+process_vcf "data/GCF_000001405.40.gz"
 
 # Check if coordinates.tsv exists in the data folder
 if [ ! -f "data/coordinates.tsv" ]; then
