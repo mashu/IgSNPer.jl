@@ -32,7 +32,7 @@ imgt_raw_D = read_fasta("dbdata/IMGT/IGHD.fasta")
 imgt_raw_J = read_fasta("dbdata/IMGT/IGHJ.fasta")
 imgt_raw = vcat(imgt_raw_D, imgt_raw_J)
 @assert length(imgt_raw) > 1 "Missing IMGT dbdata - no sequences found"
-kihdb_raw = read_fasta("dbdata/KIHDB/DJ_short-02-07-2024.fasta")
+kihdb_raw = read_fasta("dbdata/KIHDB/DJ_short-04-07-2024.fasta")
 @assert length(kihdb_raw) > 1 "Missing KIHDB dbdata - no sequences found"
 ogrdb_raw = filter(x->(startswith(x[1],"IGHD")) || (startswith(x[1],"IGHJ")), read_fasta("dbdata/OGRDB/Human_IGH_VDJ_rev_8_ungapped_ex.fasta"))
 @assert length(ogrdb_raw) > 1 "Missing OGRDB dbdata - no sequences found"
@@ -159,3 +159,4 @@ open("common_freq-DJ-all-03-07-2024.tsv", "w") do io
         println(io, join(row, "\t"))
     end
 end
+imgt_raw = vcat(imgt_raw_D, imgt_raw_J)
