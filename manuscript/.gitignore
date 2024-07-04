@@ -1,0 +1,9 @@
+*.fa
+*.amb
+*.ann
+*.bwt
+*.pac
+*.sa
+*.tsv
+*.sam
+*.vcf
