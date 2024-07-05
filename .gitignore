@@ -19,3 +19,4 @@ docs/Manifest.toml
 docs/build/
 data/*
 test/data/*
+.Rproj.user

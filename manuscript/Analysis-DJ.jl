@@ -63,9 +63,10 @@ imgt_germline = map(imgt_germline) do (desc, seq)
 end
 
 # Remap some alleles
-imgt_germline = replace.(imgt_germline, "XXX" => "XXX")
-kihdb_raw = replace.(kihdb_raw, "XXX" => "XXX")
-ogrdb_raw = replace.(ogrdb_raw, "XXX" => "XXX")
+imgt_germline = replace.(imgt_germline,"IGHD5-18*02" => "IGHD5-12*00")
+# D5-18 needs to be remaped to D5-12 according to experimentalist (but later mapped back to D5-18 for comparison)
+kihdb_raw = replace.(kihdb_raw, "IGHD5-18*02" => "IGHD5-12*00")
+ogrdb_raw = replace.(ogrdb_raw, "IGHD5-18*02" => "IGHD5-12*00")
 
 # Additional ban also in other databases
 filter!(x->!(split(x[1],"*")[1] in ban_list), imgt_germline)
@@ -110,6 +111,10 @@ IgSNPer.real_main(["OGRDBseq_DJ.fasta","data/coordinates.tsv", "OGRDB_DJ_snper-0
 # Combine results for plotting frequency
 imgt_common = CSV.read("IMGT_DJ_snper-03-07-2024.tsv", DataFrame, delim='\t')
 kihdb_common = CSV.read("KIHDB_DJ_snper-03-07-2024.tsv", DataFrame, delim='\t')
+kihdb_common.allele_name = replace.(kihdb_common.allele_name, "IGHD5-12*00"=>"IGHD5-18*02") # Restore original name (this was remaped for comparison)
+# Replace uncommon IGHJ6*05N by setting it to 1, as its a triplet deletion next to tandem repeates and alignment incorrectly identifies it as a trunctation
+kihdb_common[kihdb_common.allele_name .== "IGHJ6*05_S6029", :uncommon] .= 1
+CSV.write("KIHDB_DJ_snper-03-07-2024.tsv", kihdb_common, delim='\t')
 ogrdb_common = CSV.read("OGRDB_DJ_snper-03-07-2024.tsv", DataFrame, delim='\t')
 
 imgt_common[:,:database] .= "IMGT"
