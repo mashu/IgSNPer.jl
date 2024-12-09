@@ -40,7 +40,7 @@ module IgSNPer
     function extract_coordinates(region_str::AbstractString)
         pattern = r"(.+):(\d+)-(\d+)"
         m = match(pattern, region_str)
-    
+
         if m === nothing
             return nothing
         else
@@ -49,7 +49,7 @@ module IgSNPer
             return chromosome, start_coord, stop_coord
         end
     end
-    
+
     function extract_coordinates(coordinates::Vector{String})
         chromosomes = String[]
         start_coords = Int[]
@@ -73,9 +73,9 @@ module IgSNPer
         query_df = query_to_df(first.(query), last.(query))
 
         joined = sort(rightjoin(coordinates, query_df, on=:gene), :gene)
-        
+
         not_found = filter(row -> ismissing(row.coordinates), joined)
-        
+
         if nrow(not_found) > 0
             missing_genes = join(unique(not_found.gene), ", ")
             @warn "The following genes present in query were not found in coordinates:"
@@ -154,7 +154,7 @@ module IgSNPer
         push!(included_elements, seq[current_index:end]...)
         return join(included_elements)
     end
-    
+
     function ins2nt(query_seq, ref_seq)
         insertions = findall(r"[\-]+", ref_seq)
         insertions_nt = Vector{Tuple{Int,String}}()
@@ -285,7 +285,7 @@ module IgSNPer
             coordinates = extract_coordinates(refname)
             start = coordinates === nothing ? 0 : coordinates[2]
             if start == 0
-                @warn "Reference name in VCF file does not match expected pattern"
+                @warn "Reference name in VCF file does not match expected pattern: $refname"
             end
             push!(positions, start)
             push!(sequence_names, SAM.tempname(record))
@@ -321,9 +321,9 @@ module IgSNPer
     function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gene_start; threshold=0.0001)    
         # Use custom records so gaps match dashes
         variant_records = create_records(vcf_records)
-    
+        @info "Number of SAM records: $(length(sam_records))"
         aligned_sequences, aligned_positions, aligned_names = extract_sam_info(sam_records)
-    
+
         variant_rows = []
         for j in eachindex(sam_records)
             variants = aln_pos[j]
@@ -440,7 +440,7 @@ module IgSNPer
             push!(common_rows, (group.allele_name[1], uncommon_length, uncommons_str, length(commons), commons_str))
         end
         common_df = DataFrame(common_rows,[:allele_name, :uncommon, :uncommon_str, :common, :common_str])
-        
+
         return common_df
     end
 
@@ -451,7 +451,7 @@ module IgSNPer
         if num_mutations < 1 || num_mutations > seq_length
             error("Number of mutations is out of valid range.")
         end
-        
+
         positions = randperm(seq_length)[1:num_mutations]
         for pos in positions
             original_nucleotide = mutable_sequence[pos]
@@ -495,15 +495,11 @@ module IgSNPer
             "--num_mutations", "-n"
                 help = "Number of mutations to introduce in the query sequences"
                 arg_type = Int
-                default = 5
-            "--num_mutated_sequences", "-m"
-                help = "Number of mutated sequences to add to the query"
-                default = 0
-                arg_type = Int
+                default = 1
         end
         return parse_args(args, s)
     end
-    
+
     function real_main(args=[])
         parsed_args = parse_commandline(args)
         json_data = load_json_file(parsed_args["json"])
@@ -512,28 +508,41 @@ module IgSNPer
         output_tsv = parsed_args["output"]
         threshold = parsed_args["frequency"]
         mutations = parsed_args["num_mutations"]
-        mutated_sequences = parsed_args["num_mutated_sequences"]
 
-        # Usage
         query = read_fasta(input_fasta)
         new_query = Vector{Tuple{String, String}}()
-        if (mutations > 0) && (mutated_sequences > 0)
-            query_mut = query[rand(1:length(query), mutated_sequences)]
-            for (name, seq) in query_mut
-                @info "Mutating sequence $name x $mutations times..."
-                mutated_seq = mutate_sequence(seq, mutations)
-                name = name * "_MUT_$(cigar_like(mutated_seq, seq))"
-                push!(query, (name, mutated_seq))
+        if (mutations > 0)
+            # Group sequences by gene
+            gene_groups = Dict{String, Vector{Tuple{String, String}}}()
+            for (name, seq) in query
+                gene = split(name, '*')[1]  # Extract gene name
+                if !haskey(gene_groups, gene)
+                    gene_groups[gene] = Tuple{String, String}[]
+                end
+                push!(gene_groups[gene], (name, seq))
             end
+            # Mutate sequences per gene
+            for (gene, sequences) in gene_groups
+                @info sequences
+                for (name, seq) in sequences
+                    @info "Mutating sequence $name (gene $gene) x $mutations times..."
+                    mutated_seq = mutate_sequence(seq, mutations)
+                    new_name = name * "_MUT_$(cigar_like(mutated_seq, seq))"
+                    push!(new_query, (new_name, mutated_seq))
+                end
+            end
+
+            # Append mutated sequences to the original query
+            append!(query, new_query)
         end
-        query = vcat(query)#, IMGT)
+        query = vcat(query)
         coordinates = read_tsv(input_tsv)
         chromosomes, start_coords, stop_coords = extract_coordinates(String.(coordinates.coordinates))
         coordinates[!, :chromosome] = chromosomes
         coordinates[!, :start_coord] = start_coords
         coordinates[!, :stop_coord] = stop_coords
         start_coords = Dict(eachrow(coordinates[:,[:gene,:start_coord]]))
-    
+
         df_joined = join_and_report_missing(coordinates, query)
         grouped = groupby(df_joined, [:assembly, :chromosome, :start_coord, :stop_coord, :gene])
         grouped_keys = keys(grouped)
@@ -555,6 +564,7 @@ module IgSNPer
             aln_name, aln_query, aln_ref, aln_pos = realign_to_reference(query_name, reference_name)
             sam_records = read_sam(sam_name)
             vcf_records = read_vcf(vcf_name)
+            @info "Scoring region for $(key.gene)..."
             scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, start_coords)
             push!(grouped_scores, scored)
             CSV.write(variants_name, scored, delim='\t')
@@ -567,7 +577,7 @@ module IgSNPer
         @info "Writing output to $output_tsv"
         CSV.write(output_tsv, common_df, delim='\t')
     end
-    
+
     function julia_main()::Cint
         try
             real_main(ARGS)
