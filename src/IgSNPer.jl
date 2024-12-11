@@ -98,7 +98,7 @@ module IgSNPer
         catch e
             @error "Failed to execute command: $cmd. Error: $e"
             return false
-        end        
+        end
         return true
     end
 
@@ -116,7 +116,7 @@ module IgSNPer
         vcf_path, fasta_path, chromosome_names = assembly_to_files["$(key.assembly)"]
         chromosome_name = chromosome_names[key.chromosome]
         reference_name = "$(key.gene)_reference.fa"
-        query_name = "$(key.gene)_query.fa" 
+        query_name = "$(key.gene)_query.fa"
         sam_name = "$(key.gene)_alignment.sam"
         @info "Extracting reference sequence for $(key.gene) in region $(key.chromosome):$(key.start_coord)-$(key.stop_coord)"
         cmd = "samtools faidx $(fasta_path) $(chromosome_name):$(key.start_coord)-$(key.stop_coord) > $reference_name"
@@ -131,7 +131,7 @@ module IgSNPer
         end
         cmd = "bwa mem $reference_name $query_name > $sam_name"
         execute_call(cmd)
-    
+
         @info "Extracting possible variants for a gene $(key.gene) in region $(key.chromosome):$(key.start_coord)-$(key.stop_coord)"
         vcf_name = "$(key.gene)_dbSNP.vcf"
         cmd = "bcftools view -r $(chromosome_name):$(key.start_coord)-$(key.stop_coord) $vcf_path > $vcf_name"
@@ -143,7 +143,7 @@ module IgSNPer
         sort!(ranges, by=x->minimum(x))
         included_elements = []
         current_index = 1
-    
+
         for range in ranges
             start_index, end_index = minimum(range), maximum(range)
             for i in current_index:(start_index - 1)
@@ -173,7 +173,7 @@ module IgSNPer
         query_records = read_fasta(query_file)
         ref_seq = uppercase.(last(first(read_fasta(ref_file))))
         ref_length = length(ref_seq)
-        for (query_name, query_record) in query_records 
+        for (query_name, query_record) in query_records
             query_seq = String(reverse_complement(LongDNA{4}(query_record)))
             # Alignment
             aln = alignment(pairalign(SemiGlobalAlignment(), query_seq, ref_seq, scoremodel))
@@ -237,7 +237,7 @@ module IgSNPer
     function read_vcf(filepath::String)
         vcf_io = endswith(filepath, ".gz") ? GzipDecompressorStream(open(filepath, "r")) : open(filepath, "r")
         vcf = VCF.Reader(vcf_io)
-        variants = Vector{VCF.Record}() 
+        variants = Vector{VCF.Record}()
         for record in vcf
             push!(variants, record)
         end
@@ -296,12 +296,12 @@ module IgSNPer
     function extract_groups_and_subgroups(data_str::String)
         groups_and_subgroups = Dict{String, Vector{Float64}}()
         group_matches = split(data_str, "|")
-    
+
         for group_match in group_matches
             # Extract the group name and its subgroups using regular expressions
             regex_pattern = r"([^:]+):(.+)"
             match_result = match(regex_pattern, group_match)
-    
+
             if match_result !== nothing
                 group_name = match_result.captures[1]
                 subgroup_str = match_result.captures[2]
@@ -318,7 +318,37 @@ module IgSNPer
         any((c >= threshold) && (v == variant_nt) for (v, c) in zip([ref, alt...], groups))
     end
 
-    function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gene_start; threshold=0.0001)    
+    # Dataset sizes to correct threshold
+    const datasets = Vector{Tuple{String,Int}}(
+        [
+        ("1000Genomes", 2504),
+        ("GnomAD", 71702),
+        ("ExAC", 60706),
+        ("TOPMED", 158000),
+        ("TOMMO", 8380),
+        ("dbGaP_PopFreq", 1000000),
+        ("KOREAN", 1465)]
+    )
+    const datasets_dict = Dict(datasets)
+    const reference_size = minimum(last.(datasets))
+    # Effetively other datasets are adjusted to contain as many minimum donors as the largest dataset
+    function adjust_threshold(base_threshold, dataset)
+        if dataset == "-"
+            @warn "No dataset provided - skipping"
+            return 0 # But this is already rsUNK
+        end
+        if dataset == "COMMON" || dataset == "Assembly"
+            return 0 # We always accept these SNPs
+        end
+        return base_threshold
+        #return base_threshold * (reference_size/datasets_dict[dataset])
+        # if dataset != "1000Genomes"
+        #     return base_threshold
+        # end
+        # t = datasets[dataset]
+        # return (3/2504) * (reference_size/t) # For 1000Genomes we adjust the threshold to have 3 donors
+    end
+    function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gene_start; threshold=0.0001)
         # Use custom records so gaps match dashes
         variant_records = create_records(vcf_records)
         @info "Number of SAM records: $(length(sam_records))"
@@ -327,8 +357,6 @@ module IgSNPer
         variant_rows = []
         for j in eachindex(sam_records)
             variants = aln_pos[j]
-            #@info "HERE"
-            #@info variants
             query_name = aligned_names[j]
             @info "Query name $query_name"
             gene_name = first(split(query_name, "*"))  # This needs to be done via some wrapper checking that this parses safely
@@ -364,9 +392,11 @@ module IgSNPer
                         uncommon_variant_found = []
                         dataset_found = false
                         # Iterate datasets for this variant
-                        for dataset in ["1000Genomes", "GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq", "KOREAN"] #, "SGDP_PRJ"]
+                        #for dataset in ["GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq", "KOREAN", "1000Genomes"] #, "SGDP_PRJ"]
+                        for dataset in ["GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq", "KOREAN", "1000Genomes"] #, "SGDP_PRJ"]
                             if haskey(groups, dataset)
-                                if has_common(groups[dataset], ref, alt, variant_nt, threshold=threshold)
+                                adjusted_threshold = adjust_threshold(threshold, dataset)
+                                if has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
                                     push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
                                     dataset_found = true
                                     variant_found = true
@@ -408,14 +438,15 @@ module IgSNPer
         end
     end
 
-    function classify_variants(all_variants_df::DataFrame; threshold=0.0001)
+    function classify_variants(all_variants_df::DataFrame; threshold::Float64=0.0001)
         common_rows = []
         for group in groupby(all_variants_df, :allele_name)
             uncommons = Dict{Int, String}()
             commons = Dict{Int, String}()
             for row in eachrow(group)
                 for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
-                    if ((v == row.query_variant) && (c > threshold))
+                    adjusted_threshold = adjust_threshold(threshold, row.evidence)
+                    if ((v == row.query_variant) && (c >= adjusted_threshold))
                          # Only one SNP per position when dececided if its common or uncommon
                         if !haskey(commons, row.aln_pos)
                             commons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
@@ -490,8 +521,9 @@ module IgSNPer
                 help = "JSON file with a map of additional files to process"
                 default = "mapping.json"
             "--frequency", "-f"
-                help = "Minimum frequency for a variant to be considered common"
-                default = 0.0001
+                help = "Minimum base frequency for a variant to be considered common"
+                default = 0.0001 #3/1465
+                arg_type = Float64
             "--num_mutations", "-n"
                 help = "Number of mutations to introduce in the query sequences"
                 arg_type = Int
@@ -510,6 +542,10 @@ module IgSNPer
         mutations = parsed_args["num_mutations"]
 
         query = read_fasta(input_fasta)
+        if length(query) == 0
+            error("No sequences found in the input FASTA file.")
+            exit(1)
+        end
         new_query = Vector{Tuple{String, String}}()
         if (mutations > 0)
             # Group sequences by gene
@@ -549,7 +585,7 @@ module IgSNPer
         grouped_scores = []
         for i in eachindex(grouped_keys)
             key = grouped_keys[i]
-            if ismissing(key.assembly) 
+            if ismissing(key.assembly)
                 @info "No assembly for $key - skipping"
                 continue
             end
