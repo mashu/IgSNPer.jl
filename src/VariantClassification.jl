@@ -7,6 +7,13 @@ module VariantClassification
     export score_region, classify_variants, remove_common_keys!
 
     """
+    Create variant identifier string consistently
+    """
+    function create_variant_identifier(rsid, variant_nt, aln_pos, genome_pos)
+        "$(rsid)($(variant_nt):$(aln_pos),$(genome_pos))"
+    end
+
+    """
     Remove common keys between two dictionaries
     """
     function remove_common_keys!(uncommon, common)
@@ -86,26 +93,25 @@ module VariantClassification
                     if haskey(groups, dataset)
                         adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
                         if FrequencyAnalysis.has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
-                            push!(variant_rows, create_variant_row(query_name, info, dataset, variant_pos,
-                                                               genomic_position, variant_nt, ref, alt,
-                                                               groups[dataset], aln_query, aln_ref))
+                            push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset,
+                                               variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt,
+                                               groups[dataset], String(aln_query), String(aln_ref)))
                             dataset_found = true
                             variant_found = true
                             break
                         else
-                            push!(uncommon_variant_found, create_variant_row(query_name, info, dataset,
-                                                                         variant_pos, genomic_position,
-                                                                         variant_nt, ref, alt,
-                                                                         groups[dataset], aln_query, aln_ref))
+                            push!(uncommon_variant_found, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset,
+                                                       variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt,
+                                                       groups[dataset], String(aln_query), String(aln_ref)))
                             variant_found = true
                         end
                     end
                 end
 
                 if haskey(info, "COMMON")
-                    push!(variant_rows, create_variant_row(query_name, info, "COMMON", variant_pos,
-                                                       genomic_position, variant_nt, ref, alt,
-                                                       ones(length(alt)+1), aln_query, aln_ref))
+                    push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", "COMMON",
+                                     variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt,
+                                     ones(length(alt)+1), String(aln_query), String(aln_ref)))
                     dataset_found = true
                     variant_found = true
                 end
@@ -127,16 +133,6 @@ module VariantClassification
     end
 
     """
-    Create a variant row entry
-    """
-    function create_variant_row(query_name, info, dataset, variant_pos, genomic_position,
-                              variant_nt, ref, alt, freqs, aln_query, aln_ref)
-        return (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset,
-                variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt,
-                freqs, String(aln_query), String(aln_ref))
-    end
-
-    """
     Classify variants based on frequency and evidence
     """
     function classify_variants(all_variants_df::DataFrame; threshold::Float64=0.0001)
@@ -150,11 +146,11 @@ module VariantClassification
                     adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, row.evidence)
                     if ((v == row.query_variant) && (c >= adjusted_threshold))
                         if !haskey(commons, row.aln_pos)
-                            commons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
+                            commons[row.aln_pos] = create_variant_identifier(row.rsid, row.query_variant, row.aln_pos, row.genome_pos)
                         end
                     else
                         if !haskey(uncommons, row.aln_pos)
-                            uncommons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
+                            uncommons[row.aln_pos] = create_variant_identifier(row.rsid, row.query_variant, row.aln_pos, row.genome_pos)
                         end
                     end
                 end
