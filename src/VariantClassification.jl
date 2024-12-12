@@ -6,6 +6,17 @@ module VariantClassification
 
     export score_region, classify_variants, remove_common_keys!
 
+    # Dataset priority order for variant processing
+    const DATASET_PRIORITIES = [
+        "GnomAD",
+        "ExAC",
+        "TOPMED",
+        "TOMMO",
+        "dbGaP_PopFreq",
+        "KOREAN",
+        "1000Genomes"
+    ]
+
     """
     Create variant identifier string consistently
     """
@@ -99,7 +110,7 @@ module VariantClassification
                 uncommon_variant_found = []
                 dataset_found = false
 
-                for dataset in ["GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq", "KOREAN", "1000Genomes"]
+                for dataset in DATASET_PRIORITIES
                     if haskey(groups, dataset)
                         adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
                         if FrequencyAnalysis.has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
