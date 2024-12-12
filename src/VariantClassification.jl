@@ -18,6 +18,14 @@ module VariantClassification
     ]
 
     """
+    Check if variant meets frequency threshold for a given dataset
+    """
+    function meets_threshold(variant_nt, ref, alt, freq, dataset, threshold)
+        adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
+        return FrequencyAnalysis.has_common(freq, ref, alt, variant_nt, threshold=adjusted_threshold)
+    end
+
+    """
     Create variant identifier string consistently
     """
     function create_variant_identifier(rsid, variant_nt, aln_pos, genome_pos)
@@ -112,8 +120,7 @@ module VariantClassification
 
                 for dataset in DATASET_PRIORITIES
                     if haskey(groups, dataset)
-                        adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
-                        if FrequencyAnalysis.has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
+                        if meets_threshold(variant_nt, ref, alt, groups[dataset], dataset, threshold)
                             push!(variant_rows, create_variant_row(
                                 query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset,
                                 variant_pos, genomic_position, variant_nt, ref, alt,
@@ -157,6 +164,14 @@ module VariantClassification
     end
 
     """
+    Check if variant meets threshold criteria
+    """
+    function check_variant_threshold(variant_nt, v, freq, evidence, threshold)
+        adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, evidence)
+        return (v == variant_nt) && (freq >= adjusted_threshold)
+    end
+
+    """
     Classify variants based on frequency and evidence
     """
     function classify_variants(all_variants_df::DataFrame; threshold::Float64=0.0001)
@@ -167,8 +182,7 @@ module VariantClassification
 
             for row in eachrow(group)
                 for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
-                    adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, row.evidence)
-                    if ((v == row.query_variant) && (c >= adjusted_threshold))
+                    if check_variant_threshold(row.query_variant, v, c, row.evidence, threshold)
                         if !haskey(commons, row.aln_pos)
                             commons[row.aln_pos] = create_variant_identifier(row.rsid, row.query_variant, row.aln_pos, row.genome_pos)
                         end
