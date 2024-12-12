@@ -18,8 +18,10 @@ module IgSNPer
     using Random
     include("FileIO.jl")
     include("Types.jl")
+    include("SequenceOps.jl")
     using .FileIO
     using .Types
+    using .SequenceOps
 
     function execute_call(cmd::String)
         @info "Executing command: $cmd"
@@ -64,93 +66,6 @@ module IgSNPer
         cmd = "bcftools view -r $(chromosome_name):$(key.start_coord)-$(key.stop_coord) $vcf_path > $vcf_name"
         execute_call(cmd)
         return vcf_name, sam_name
-    end
-
-    function exclude_ranges(seq::String, ranges::Vector{UnitRange{Int64}})
-        sort!(ranges, by=x->minimum(x))
-        included_elements = []
-        current_index = 1
-
-        for range in ranges
-            start_index, end_index = minimum(range), maximum(range)
-            for i in current_index:(start_index - 1)
-                push!(included_elements, seq[i])
-            end
-            current_index = end_index + 1
-        end
-        push!(included_elements, seq[current_index:end]...)
-        return join(included_elements)
-    end
-
-    function ins2nt(query_seq, ref_seq)
-        insertions = findall(r"[\-]+", ref_seq)
-        insertions_nt = Vector{Tuple{Int,String}}()
-        for ins in insertions
-            push!(insertions_nt, (minimum(ins), query_seq[ins]))
-        end
-        return insertions_nt, exclude_ranges(query_seq, insertions), exclude_ranges(ref_seq, insertions)
-    end
-
-    function realign_to_reference(query_file::String, ref_file::String)
-        scoremodel = AffineGapScoreModel(EDNAFULL, gap_open=-50, gap_extend=-1)
-        aligned_name = Vector{String}()
-        aligned_query = Vector{String}()
-        aligned_ref = Vector{String}()
-        aligned_var = Vector{Vector{Tuple{Int,String}}}()
-        query_records = FileIO.read_sequence_file(query_file)
-        ref_seq = uppercase.(last(first(FileIO.read_sequence_file(ref_file))))
-        ref_length = length(ref_seq)
-        for (query_name, query_record) in query_records
-            query_seq = String(reverse_complement(LongDNA{4}(query_record)))
-            # Alignment
-            aln = alignment(pairalign(SemiGlobalAlignment(), query_seq, ref_seq, scoremodel))
-            @info "Realigned query: $query_name\n$aln"
-            query_alignments = Vector{typeof(query_seq)}()
-            ref_alignments = Vector{typeof(ref_seq)}()
-            for (s, r) in collect(aln)
-                push!(query_alignments, "$s")
-                push!(ref_alignments, "$r")
-            end
-            # General vector with the variation
-            variation_pos = Vector{Tuple{Int, String}}()
-            # Handle insertions in reference when query is longer
-            if length(ref_alignments) > length(filter(x->x != "-", ref_alignments))
-                insertion_nts, updated_query, updated_ref = ins2nt(join(query_alignments), join(ref_alignments))
-                for (pos, ins_nt) in insertion_nts
-                    push!(variation_pos, (pos, ins_nt))
-                end
-                # We can update alignments because these disturb the ref length
-                query_alignments = updated_query
-                ref_alignments = updated_ref
-            end
-            # Handle insertions in query when reference is longer
-            if length(query_alignments) >  length(filter(x->x != "-", query_alignments))
-                insertion_nts, updated_ref, updated_query = ins2nt(join(ref_alignments), join(query_alignments))
-                for (pos, ins_nt) in insertion_nts
-                    if (pos > 1) && (pos+length(ins_nt) < ref_length) # test if the insertion is not at the beginning or at the end and if that's the case add gaps individualy
-                        push!(variation_pos, (pos, "-"^length(ins_nt)))
-                    else
-                        # Gaps are added invidiually if this occurs at 5' or 3' end as we assume edge cases are real
-                        for (i, nt) in enumerate(ins_nt)
-                            push!(variation_pos, (pos+i-1, "-")) # Minus one as this is at current position
-                        end
-                    end
-                end
-                # We cannot update the alignments as these do not disturb the lengths
-            end
-            # Handle single position variation that are not gaps
-            @assert length(query_alignments) == length(ref_alignments) "At this points alignments must be the same lengths"
-            for (i, (q, r)) in enumerate(zip(uppercase.(query_alignments), uppercase.(ref_alignments)))
-                if (q != r) & (q != "-") & (r != "-")
-                    push!(variation_pos, (i, "$q"))
-                end
-            end
-            push!(aligned_name, query_name)
-            push!(aligned_query, join(query_alignments))
-            push!(aligned_ref, join(ref_alignments))
-            push!(aligned_var, variation_pos)
-        end
-        return aligned_name, aligned_query, aligned_ref, aligned_var
     end
 
     function create_records(vcf_records)
@@ -378,36 +293,6 @@ module IgSNPer
         return common_df
     end
 
-    function mutate_sequence(sequence::String, num_mutations::Int)
-        nucleotides = ['A', 'C', 'G', 'T']
-        mutable_sequence = collect(sequence)
-        seq_length = length(mutable_sequence)
-        if num_mutations < 1 || num_mutations > seq_length
-            error("Number of mutations is out of valid range.")
-        end
-
-        positions = randperm(seq_length)[1:num_mutations]
-        for pos in positions
-            original_nucleotide = mutable_sequence[pos]
-            possible_mutations = filter(n -> n != original_nucleotide, nucleotides)
-            new_nucleotide = rand(possible_mutations)
-            mutable_sequence[pos] = new_nucleotide
-        end
-        return String(mutable_sequence)
-    end
-
-    function cigar_like(query::String, ref::String)
-        cigar = Vector{String}()
-        query_rev = String(reverse_complement(LongDNA{4}(query)))
-        ref_rev = String(reverse_complement(LongDNA{4}(ref)))
-        for (i,(q,r)) in enumerate(zip(query_rev, ref_rev))
-            if q != r
-                push!(cigar, "$(i)$(q)") # Position must be +1 because its 1-based
-            end
-        end
-        join(cigar, "_")
-    end
-
     function parse_commandline(args)
         s = ArgParseSettings()
         @add_arg_table! s begin
@@ -465,7 +350,7 @@ module IgSNPer
                 @info sequences
                 for (name, seq) in sequences
                     @info "Mutating sequence $name (gene $gene) x $mutations times..."
-                    mutated_seq = mutate_sequence(seq, mutations)
+                    mutated_seq = SequenceOps.mutate_sequence(seq, mutations)
                     new_name = name * "_MUT_$(cigar_like(mutated_seq, seq))"
                     push!(new_query, (new_name, mutated_seq))
                 end
