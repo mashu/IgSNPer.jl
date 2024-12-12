@@ -2,7 +2,7 @@ module IgSNPer
     export VariantRecord, extract_coordinates, query_to_df
     export join_and_report_missing, execute_call, vcf_region, realign_to_reference
     export create_records, extract_sam_info, exclude_ranges, ins2nt
-    export extract_groups_and_subgroups, has_common, score_region, remove_common_keys!, classify_variants
+    export score_region, remove_common_keys!, classify_variants
     export mutate_sequence, cigar_like
     using FASTX
     using CSV
@@ -19,9 +19,11 @@ module IgSNPer
     include("FileIO.jl")
     include("Types.jl")
     include("SequenceOps.jl")
+    include("FrequencyAnalysis.jl")
     using .FileIO
     using .Types
     using .SequenceOps
+    using .FrequencyAnalysis
 
     function execute_call(cmd::String)
         @info "Executing command: $cmd"
@@ -117,55 +119,6 @@ module IgSNPer
         return aligned_sequences, positions, sequence_names
     end
 
-    function extract_groups_and_subgroups(data_str::String)
-        groups_and_subgroups = Dict{String, Vector{Float64}}()
-        group_matches = split(data_str, "|")
-
-        for group_match in group_matches
-            # Extract the group name and its subgroups using regular expressions
-            regex_pattern = r"([^:]+):(.+)"
-            match_result = match(regex_pattern, group_match)
-
-            if match_result !== nothing
-                group_name = match_result.captures[1]
-                subgroup_str = match_result.captures[2]
-                subgroups = split(subgroup_str, ",")
-                # Convert subgroups to Float64 or 0
-                parsed_subgroups = [v == "." || isempty(v) ? 0.0 : parse(Float64, v) for v in subgroups]
-                groups_and_subgroups[group_name] = parsed_subgroups
-            end
-        end
-        return groups_and_subgroups
-    end
-
-    function has_common(groups, ref, alt, variant_nt; threshold=0.0001)
-        any((c >= threshold) && (v == variant_nt) for (v, c) in zip([ref, alt...], groups))
-    end
-
-    # Dataset sizes to correct threshold
-    const datasets = Vector{Tuple{String,Int}}(
-        [
-        ("1000Genomes", 2504),
-        ("GnomAD", 71702),
-        ("ExAC", 60706),
-        ("TOPMED", 158000),
-        ("TOMMO", 8380),
-        ("dbGaP_PopFreq", 1000000),
-        ("KOREAN", 1465)]
-    )
-    const datasets_dict = Dict(datasets)
-    const reference_size = minimum(last.(datasets))
-    # Effetively other datasets are adjusted to contain as many minimum donors as the largest dataset
-    function adjust_threshold(base_threshold, dataset)
-        if dataset == "-"
-            @warn "No dataset provided - skipping"
-            return 0 # But this is already rsUNK
-        end
-        if dataset == "COMMON" || dataset == "Assembly"
-            return 0 # We always accept these SNPs
-        end
-        return base_threshold
-    end
     function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gene_start; threshold=0.0001)
         # Use custom records so gaps match dashes
         variant_records = create_records(vcf_records)
@@ -205,7 +158,7 @@ module IgSNPer
                         info["dbSNPBuildID"] = get(info, "dbSNPBuildID", "")
 
                         # Extract groups
-                        groups = extract_groups_and_subgroups(info["FREQ"])
+                        groups = FrequencyAnalysis.extract_groups_and_subgroups(info["FREQ"])
 
                         uncommon_variant_found = []
                         dataset_found = false
@@ -213,8 +166,8 @@ module IgSNPer
                         for dataset in ["GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq", "KOREAN", "1000Genomes"] #, "SGDP_PRJ"]
                         #for dataset in ["dbGaP_PopFreq"]
                             if haskey(groups, dataset)
-                                adjusted_threshold = adjust_threshold(threshold, dataset)
-                                if has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
+                                adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
+                                if FrequencyAnalysis.has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
                                     push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
                                     dataset_found = true
                                     variant_found = true
@@ -263,7 +216,7 @@ module IgSNPer
             commons = Dict{Int, String}()
             for row in eachrow(group)
                 for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
-                    adjusted_threshold = adjust_threshold(threshold, row.evidence)
+                    adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, row.evidence)
                     if ((v == row.query_variant) && (c >= adjusted_threshold))
                          # Only one SNP per position when dececided if its common or uncommon
                         if !haskey(commons, row.aln_pos)
