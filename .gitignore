@@ -20,3 +20,7 @@ docs/build/
 data/*
 test/data/*
 .Rproj.user
+manuscript/*
+*log
+tmp/*
+public/*
