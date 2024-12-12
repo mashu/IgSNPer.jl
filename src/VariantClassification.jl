@@ -18,18 +18,48 @@ module VariantClassification
     ]
 
     """
+    Represents frequency data for a variant in a specific dataset.
+    This struct documents the frequency data structure but is not used in processing yet.
+    Will be useful for future pooling functionality.
+    """
+    struct FrequencyData
+        dataset::String
+        frequencies::Vector{Float64}  # Frequencies for [ref, alt...]
+        sample_size::Int             # Total samples in dataset, for future pooling
+    end
+
+    """
+    Validate components of a variant identifier
+    Throws ArgumentError if any component is invalid
+    """
+    function validate_variant_components(rsid::String, variant_nt::String, aln_pos::Int, genome_pos::Int)
+        if aln_pos < 0
+            throw(ArgumentError("alignment position must be non-negative"))
+        end
+        if genome_pos < 0
+            throw(ArgumentError("genome position must be non-negative"))
+        end
+    end
+
+    """
+    Create variant identifier string consistently with validation
+    Format: rsid(variant_nt:aln_pos,genome_pos)
+    Empty rsid is allowed for assembly sequences
+    """
+    function create_variant_identifier(rsid::String, variant_nt::String, aln_pos::Int, genome_pos::Int)
+        validate_variant_components(rsid, variant_nt, aln_pos, genome_pos)
+        # Skip empty rsid case
+        isempty(rsid) && return ""
+        return "$(rsid)($(variant_nt):$(aln_pos),$(genome_pos))"
+    end
+
+
+    """
     Check if variant meets frequency threshold for a given dataset
     """
     function meets_threshold(variant_nt, ref, alt, freq, dataset, threshold)
         adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
         return FrequencyAnalysis.has_common(freq, ref, alt, variant_nt, threshold=adjusted_threshold)
-    end
-
-    """
-    Create variant identifier string consistently
-    """
-    function create_variant_identifier(rsid, variant_nt, aln_pos, genome_pos)
-        "$(rsid)($(variant_nt):$(aln_pos),$(genome_pos))"
     end
 
     """
