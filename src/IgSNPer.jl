@@ -1,7 +1,7 @@
 module IgSNPer
-    export VariantRecord, read_fasta, read_tsv, extract_coordinates, query_to_df
-    export join_and_report_missing, execute_call, vcf_region, realign_to_reference, load_json_file
-    export read_sam, read_vcf, create_records, extract_sam_info, exclude_ranges, ins2nt
+    export VariantRecord, extract_coordinates, query_to_df
+    export join_and_report_missing, execute_call, vcf_region, realign_to_reference
+    export create_records, extract_sam_info, exclude_ranges, ins2nt
     export extract_groups_and_subgroups, has_common, score_region, remove_common_keys!, classify_variants
     export mutate_sequence, cigar_like
     using FASTX
@@ -16,6 +16,8 @@ module IgSNPer
     using CSV
     using ArgParse
     using Random
+    include("FileIO.jl")
+    using .FileIO
 
     struct VariantRecord
         rsid::String
@@ -23,18 +25,6 @@ module IgSNPer
         alt::Vector{String}
         info::Dict{String, String}
         pos::Int
-    end
-
-    function read_fasta(filepath::String)
-        records = Vector{Tuple{String, String}}()
-        for record in open(FASTA.Reader, filepath)
-            push!(records, (FASTA.description(record), FASTA.sequence(record)))
-        end
-        return records
-    end
-
-    function read_tsv(filepath::String)
-        return DataFrame(CSV.File(filepath; delim='\t'))
     end
 
     function extract_coordinates(region_str::AbstractString)
@@ -102,13 +92,6 @@ module IgSNPer
         return true
     end
 
-    function load_json_file(filepath::String)
-        open(filepath, "r") do file
-            json_dict = JSON.parse(file)
-            return json_dict
-        end
-    end
-
     function vcf_region(group, key, assembly_to_files)
         Sys.which("samtools") === nothing && error("samtools is not available on this system.")
         Sys.which("bwa") === nothing && error("bwa is not available on this system.")
@@ -170,8 +153,8 @@ module IgSNPer
         aligned_query = Vector{String}()
         aligned_ref = Vector{String}()
         aligned_var = Vector{Vector{Tuple{Int,String}}}()
-        query_records = read_fasta(query_file)
-        ref_seq = uppercase.(last(first(read_fasta(ref_file))))
+        query_records = FileIO.read_sequence_file(query_file)
+        ref_seq = uppercase.(last(first(FileIO.read_sequence_file(ref_file))))
         ref_length = length(ref_seq)
         for (query_name, query_record) in query_records
             query_seq = String(reverse_complement(LongDNA{4}(query_record)))
@@ -224,24 +207,6 @@ module IgSNPer
             push!(aligned_var, variation_pos)
         end
         return aligned_name, aligned_query, aligned_ref, aligned_var
-    end
-
-    function read_sam(filepath::String)
-        sam_records = Vector{SAM.Record}()
-        for record in SAM.Reader(open(filepath, "r"))
-            push!(sam_records, record)
-        end
-        return sam_records
-    end
-
-    function read_vcf(filepath::String)
-        vcf_io = endswith(filepath, ".gz") ? GzipDecompressorStream(open(filepath, "r")) : open(filepath, "r")
-        vcf = VCF.Reader(vcf_io)
-        variants = Vector{VCF.Record}()
-        for record in vcf
-            push!(variants, record)
-        end
-        return variants
     end
 
     function create_records(vcf_records)
@@ -341,12 +306,6 @@ module IgSNPer
             return 0 # We always accept these SNPs
         end
         return base_threshold
-        #return base_threshold * (reference_size/datasets_dict[dataset])
-        # if dataset != "1000Genomes"
-        #     return base_threshold
-        # end
-        # t = datasets[dataset]
-        # return (3/2504) * (reference_size/t) # For 1000Genomes we adjust the threshold to have 3 donors
     end
     function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gene_start; threshold=0.0001)
         # Use custom records so gaps match dashes
@@ -392,8 +351,8 @@ module IgSNPer
                         uncommon_variant_found = []
                         dataset_found = false
                         # Iterate datasets for this variant
-                        #for dataset in ["GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq", "KOREAN", "1000Genomes"] #, "SGDP_PRJ"]
                         for dataset in ["GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq", "KOREAN", "1000Genomes"] #, "SGDP_PRJ"]
+                        #for dataset in ["dbGaP_PopFreq"]
                             if haskey(groups, dataset)
                                 adjusted_threshold = adjust_threshold(threshold, dataset)
                                 if has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
@@ -522,7 +481,7 @@ module IgSNPer
                 default = "mapping.json"
             "--frequency", "-f"
                 help = "Minimum base frequency for a variant to be considered common"
-                default = 0.0001 #3/1465
+                default = 0.0001
                 arg_type = Float64
             "--num_mutations", "-n"
                 help = "Number of mutations to introduce in the query sequences"
@@ -534,14 +493,14 @@ module IgSNPer
 
     function real_main(args=[])
         parsed_args = parse_commandline(args)
-        json_data = load_json_file(parsed_args["json"])
+        json_data = FileIO.load_config(parsed_args["json"])
         input_fasta = parsed_args["fasta"]
         input_tsv = parsed_args["tsv"]
         output_tsv = parsed_args["output"]
         threshold = parsed_args["frequency"]
         mutations = parsed_args["num_mutations"]
 
-        query = read_fasta(input_fasta)
+        query = FileIO.read_sequence_file(input_fasta)
         if length(query) == 0
             error("No sequences found in the input FASTA file.")
             exit(1)
@@ -572,7 +531,7 @@ module IgSNPer
             append!(query, new_query)
         end
         query = vcat(query)
-        coordinates = read_tsv(input_tsv)
+        coordinates = FileIO.read_coordinates_file(input_tsv)
         chromosomes, start_coords, stop_coords = extract_coordinates(String.(coordinates.coordinates))
         coordinates[!, :chromosome] = chromosomes
         coordinates[!, :start_coord] = start_coords
@@ -598,8 +557,8 @@ module IgSNPer
             variants_name = "$(key.gene)_variants.tsv"
             vcf_name, sam_name = vcf_region(group, key, json_data)
             aln_name, aln_query, aln_ref, aln_pos = realign_to_reference(query_name, reference_name)
-            sam_records = read_sam(sam_name)
-            vcf_records = read_vcf(vcf_name)
+            sam_records = FileIO.read_alignment_file(sam_name)
+            vcf_records = FileIO.read_variants_file(vcf_name)
             @info "Scoring region for $(key.gene)..."
             scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, start_coords)
             push!(grouped_scores, scored)
