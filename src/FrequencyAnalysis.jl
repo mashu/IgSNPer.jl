@@ -46,11 +46,10 @@ module FrequencyAnalysis
     """
     function adjust_threshold(base_threshold, dataset)
         if dataset == "-"
-            @warn "No dataset provided - skipping"
-            return 0 # But this is already rsUNK
+            return base_threshold + 1.0  # Ensure freq [0.0] is never >= threshold for rsUNK
         end
         if dataset == "COMMON" || dataset == "Assembly"
-            return 0 # We always accept these SNPs
+            return 0  # These are always accepted
         end
         return base_threshold
     end
