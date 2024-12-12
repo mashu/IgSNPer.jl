@@ -29,46 +29,48 @@ module VariantClassification
     end
 
     """
-    Validate components of a variant identifier
-    Throws ArgumentError if any component is invalid
+    Represents a group of variants from different datasets at the same position.
+    This struct documents the relationship between variants and their frequencies
+    but is not used in processing yet.
     """
-    function validate_variant_components(rsid::String, variant_nt::String, aln_pos::Int, genome_pos::Int)
-        if aln_pos < 0
-            throw(ArgumentError("alignment position must be non-negative"))
+    struct VariantGroup
+        ref::String                  # Reference allele
+        alt::Vector{String}          # Alternative alleles
+        query_variant::String        # The variant we observed
+        frequencies::Dict{String, Vector{Float64}}  # Dataset -> frequencies mapping
+        sample_sizes::Dict{String, Int}             # Dataset -> sample size mapping
+    end
+
+    """
+    Create FrequencyData from a dataset name and frequencies vector
+    """
+    function create_frequency_data(dataset::String, freqs::Vector{Float64})
+        sample_size = get(FrequencyAnalysis.DATASET_SIZES, dataset, 0)
+        FrequencyData(dataset, freqs, sample_size)
+    end
+
+    """
+    Create VariantGroup from VCF information and groups
+    For testing/validation purposes - not used in main processing yet
+    """
+    function create_variant_group(vcf_var, query_variant::String, groups::Dict{String, Vector{Float64}})
+        frequencies = Dict{String, Vector{Float64}}()
+        sample_sizes = Dict{String, Int}()
+
+        for dataset in DATASET_PRIORITIES
+            if haskey(groups, dataset)
+                frequencies[dataset] = groups[dataset]
+                sample_sizes[dataset] = get(FrequencyAnalysis.DATASET_SIZES, dataset, 0)
+            end
         end
-        if genome_pos < 0
-            throw(ArgumentError("genome position must be non-negative"))
-        end
-    end
 
-    """
-    Create variant identifier string consistently with validation
-    Format: rsid(variant_nt:aln_pos,genome_pos)
-    Empty rsid is allowed for assembly sequences
-    """
-    function create_variant_identifier(rsid::String, variant_nt::String, aln_pos::Int, genome_pos::Int)
-        validate_variant_components(rsid, variant_nt, aln_pos, genome_pos)
-        # Skip empty rsid case
-        isempty(rsid) && return ""
-        return "$(rsid)($(variant_nt):$(aln_pos),$(genome_pos))"
-    end
-
-
-    """
-    Check if variant meets frequency threshold for a given dataset
-    """
-    function meets_threshold(variant_nt, ref, alt, freq, dataset, threshold)
-        adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
-        return FrequencyAnalysis.has_common(freq, ref, alt, variant_nt, threshold=adjusted_threshold)
-    end
-
-    """
-    Create a variant row tuple consistently
-    """
-    function create_variant_row(query_name, rsid, dbsnp_build, dataset, variant_pos, genomic_position,
-                              variant_nt, ref, alt, freqs, aln_query, aln_ref)
-        (query_name, rsid, dbsnp_build, dataset, variant_pos, variant_pos + genomic_position-1,
-         variant_nt, ref, alt, freqs, String(aln_query), String(aln_ref))
+        VariantGroup(
+            vcf_var.ref,
+            vcf_var.alt,
+            query_variant,
+            frequencies,
+            sample_sizes
+        )
     end
 
     """
@@ -80,6 +82,22 @@ module VariantClassification
                 delete!(uncommon, key)
             end
         end
+    end
+
+    """
+    Create variant identifier string consistently
+    """
+    function create_variant_identifier(rsid, variant_nt, aln_pos, genome_pos)
+        "$(rsid)($(variant_nt):$(aln_pos),$(genome_pos))"
+    end
+
+    """
+    Create a variant row tuple consistently
+    """
+    function create_variant_row(query_name, rsid, dbsnp_build, dataset, variant_pos, genomic_position,
+                              variant_nt, ref, alt, freqs, aln_query, aln_ref)
+        (query_name, rsid, dbsnp_build, dataset, variant_pos, variant_pos + genomic_position-1,
+         variant_nt, ref, alt, freqs, String(aln_query), String(aln_ref))
     end
 
     """
@@ -150,7 +168,8 @@ module VariantClassification
 
                 for dataset in DATASET_PRIORITIES
                     if haskey(groups, dataset)
-                        if meets_threshold(variant_nt, ref, alt, groups[dataset], dataset, threshold)
+                        adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
+                        if FrequencyAnalysis.has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
                             push!(variant_rows, create_variant_row(
                                 query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset,
                                 variant_pos, genomic_position, variant_nt, ref, alt,
@@ -194,14 +213,6 @@ module VariantClassification
     end
 
     """
-    Check if variant meets threshold criteria
-    """
-    function check_variant_threshold(variant_nt, v, freq, evidence, threshold)
-        adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, evidence)
-        return (v == variant_nt) && (freq >= adjusted_threshold)
-    end
-
-    """
     Classify variants based on frequency and evidence
     """
     function classify_variants(all_variants_df::DataFrame; threshold::Float64=0.0001)
@@ -212,7 +223,8 @@ module VariantClassification
 
             for row in eachrow(group)
                 for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
-                    if check_variant_threshold(row.query_variant, v, c, row.evidence, threshold)
+                    adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, row.evidence)
+                    if ((v == row.query_variant) && (c >= adjusted_threshold))
                         if !haskey(commons, row.aln_pos)
                             commons[row.aln_pos] = create_variant_identifier(row.rsid, row.query_variant, row.aln_pos, row.genome_pos)
                         end
