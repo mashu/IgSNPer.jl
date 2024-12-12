@@ -17,65 +17,9 @@ module IgSNPer
     using ArgParse
     using Random
     include("FileIO.jl")
+    include("Types.jl")
     using .FileIO
-
-    struct VariantRecord
-        rsid::String
-        ref::String
-        alt::Vector{String}
-        info::Dict{String, String}
-        pos::Int
-    end
-
-    function extract_coordinates(region_str::AbstractString)
-        pattern = r"(.+):(\d+)-(\d+)"
-        m = match(pattern, region_str)
-
-        if m === nothing
-            return nothing
-        else
-            chromosome = m.captures[1]
-            start_coord, stop_coord = parse(Int, m.captures[2]), parse(Int, m.captures[3])
-            return chromosome, start_coord, stop_coord
-        end
-    end
-
-    function extract_coordinates(coordinates::Vector{String})
-        chromosomes = String[]
-        start_coords = Int[]
-        stop_coords = Int[]
-        for region_str in coordinates
-            chr, start, stop = extract_coordinates(region_str)
-            push!(chromosomes, chr)
-            push!(start_coords, start)
-            push!(stop_coords, stop)
-        end
-        return chromosomes, start_coords, stop_coords
-    end
-
-    function query_to_df(alleles, sequences)
-        genes = [split(allele, '*')[1] for allele in alleles]
-        df = DataFrame(allele=alleles, sequence=sequences, gene=genes)
-        return df
-    end
-
-    function join_and_report_missing(coordinates::DataFrame, query::Vector{Tuple{String, String}})
-        query_df = query_to_df(first.(query), last.(query))
-
-        joined = sort(rightjoin(coordinates, query_df, on=:gene), :gene)
-
-        not_found = filter(row -> ismissing(row.coordinates), joined)
-
-        if nrow(not_found) > 0
-            missing_genes = join(unique(not_found.gene), ", ")
-            @warn "The following genes present in query were not found in coordinates:"
-            @warn missing_genes
-        else
-            @info "All genes present in query were found in coordinates."
-        end
-
-        return joined
-    end
+    using .Types
 
     function execute_call(cmd::String)
         @info "Executing command: $cmd"
@@ -532,13 +476,13 @@ module IgSNPer
         end
         query = vcat(query)
         coordinates = FileIO.read_coordinates_file(input_tsv)
-        chromosomes, start_coords, stop_coords = extract_coordinates(String.(coordinates.coordinates))
+        chromosomes, start_coords, stop_coords = Types.extract_coordinates(String.(coordinates.coordinates))
         coordinates[!, :chromosome] = chromosomes
         coordinates[!, :start_coord] = start_coords
         coordinates[!, :stop_coord] = stop_coords
         start_coords = Dict(eachrow(coordinates[:,[:gene,:start_coord]]))
 
-        df_joined = join_and_report_missing(coordinates, query)
+        df_joined = Types.join_and_report_missing(coordinates, query)
         grouped = groupby(df_joined, [:assembly, :chromosome, :start_coord, :stop_coord, :gene])
         grouped_keys = keys(grouped)
         grouped_scores = []
