@@ -15,6 +15,10 @@ module IgSNPer
     using ArgParse
     using Random
 
+    # Create run directory if it doesn't exist
+    const RUN_DIR = "run"
+    mkpath(RUN_DIR)
+
     include("FileIO.jl")
     include("Types.jl")
     include("SequenceOps.jl")
@@ -32,6 +36,13 @@ module IgSNPer
     using .SAMRecords
     using .SystemOps
     using .VariantClassification
+
+    """
+    Generate a file path inside the run directory
+    """
+    function run_path(filename::String)
+        return joinpath(RUN_DIR, filename)
+    end
 
     function parse_commandline(args)
         s = ArgParseSettings()
@@ -119,11 +130,14 @@ module IgSNPer
             end
             group = grouped[key]
             @info "Subsetting region for $(key.gene)..."
-            group_name = "$(key.gene)_group.tsv"
+
+            # Write files to run directory
+            group_name = run_path("$(key.gene)_group.tsv")
+            reference_name = run_path("$(key.gene)_reference.fa")
+            query_name = run_path("$(key.gene)_query.fa")
+            variants_name = run_path("$(key.gene)_variants.tsv")
+
             CSV.write(group_name, group, delim='\t')
-            reference_name = "$(key.gene)_reference.fa"
-            query_name = "$(key.gene)_query.fa"
-            variants_name = "$(key.gene)_variants.tsv"
             vcf_name, sam_name = vcf_region(group, key, json_data)
             aln_name, aln_query, aln_ref, aln_pos = realign_to_reference(query_name, reference_name)
             sam_records = FileIO.read_alignment_file(sam_name)

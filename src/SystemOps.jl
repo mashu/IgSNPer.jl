@@ -1,6 +1,15 @@
 module SystemOps
     export execute_call, vcf_region
 
+    const RUN_DIR = "run"
+
+    """
+    Generate a file path inside the run directory
+    """
+    function run_path(filename::String)
+        return joinpath(RUN_DIR, filename)
+    end
+
     """
     Execute shell command safely
     """
@@ -39,9 +48,9 @@ module SystemOps
 
         vcf_path, fasta_path, chromosome_names = assembly_to_files["$(key.assembly)"]
         chromosome_name = chromosome_names[key.chromosome]
-        reference_name = "$(key.gene)_reference.fa"
-        query_name = "$(key.gene)_query.fa"
-        sam_name = "$(key.gene)_alignment.sam"
+        reference_name = run_path("$(key.gene)_reference.fa")
+        query_name = run_path("$(key.gene)_query.fa")
+        sam_name = run_path("$(key.gene)_alignment.sam")
 
         # Extract reference sequence
         @info "Extracting reference sequence for $(key.gene) in region $(key.chromosome):$(key.start_coord)-$(key.stop_coord)"
@@ -66,7 +75,7 @@ module SystemOps
 
         # Extract variants
         @info "Extracting possible variants for a gene $(key.gene) in region $(key.chromosome):$(key.start_coord)-$(key.stop_coord)"
-        vcf_name = "$(key.gene)_dbSNP.vcf"
+        vcf_name = run_path("$(key.gene)_dbSNP.vcf")
         cmd = "bcftools view -r $(chromosome_name):$(key.start_coord)-$(key.stop_coord) $vcf_path > $vcf_name"
         execute_call(cmd)
 
