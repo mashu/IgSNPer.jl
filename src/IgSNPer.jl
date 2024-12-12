@@ -1,8 +1,7 @@
 module IgSNPer
     export VariantRecord, extract_coordinates, query_to_df
-    export join_and_report_missing, execute_call, vcf_region, realign_to_reference
+    export join_and_report_missing, execute_call, vcf_region
     export create_records, extract_sam_info, exclude_ranges, ins2nt
-    export score_region, remove_common_keys!, classify_variants
     export mutate_sequence, cigar_like
     using FASTX
     using CSV
@@ -13,16 +12,18 @@ module IgSNPer
     using CodecZlib
     using XAM
     using JSON
-    using CSV
     using ArgParse
     using Random
+
     include("FileIO.jl")
     include("Types.jl")
     include("SequenceOps.jl")
     include("FrequencyAnalysis.jl")
-    include("VariantRecords.jl")
     include("SAMRecords.jl")
+    include("VariantRecords.jl")
     include("SystemOps.jl")
+    include("VariantClassification.jl")
+
     using .FileIO
     using .Types
     using .SequenceOps
@@ -30,133 +31,7 @@ module IgSNPer
     using .VariantRecords
     using .SAMRecords
     using .SystemOps
-
-    function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gene_start; threshold=0.0001)
-        # Use custom records so gaps match dashes
-        variant_records = create_records(vcf_records)
-        @info "Number of SAM records: $(length(sam_records))"
-        aligned_sequences, aligned_positions, aligned_names = extract_sam_info(sam_records)
-
-        variant_rows = []
-        for j in eachindex(sam_records)
-            variants = aln_pos[j]
-            query_name = aligned_names[j]
-            @info "Query name $query_name"
-            gene_name = first(split(query_name, "*"))  # This needs to be done via some wrapper checking that this parses safely
-            genomic_position = gene_start[gene_name] # Fix the issue with unmapped SAM records
-            aligned_positions[j] != genomic_position && (@warn "Genomic position mismatch for $query_name: $aligned_positions[j] vs $genomic_position")
-            @info "Genomic position $genomic_position"
-            # If there is no single variant associated with this sequence, then it's the same as the reference
-            if length(variants) == 0
-                push!(variant_rows, (query_name, "", "", "Assembly", 0, genomic_position, "", "", "", [1.0], String(aln_query[j]), String(aln_ref[j])))
-                @info "Assembly sequence - no variants found for $query_name"
-            else
-                # Iterate variants for each position
-                for (variant_pos, variant_nt) in variants
-                    # Filter only to the variants for the same position
-                    vcf_vars = filter(x->x.pos == variant_pos + genomic_position-1, variant_records)
-                    variant_found = false
-                    # Iterate variants for the same position
-                    for vcf_var in vcf_vars
-                        ref = vcf_var.ref
-                        alt = vcf_var.alt
-                        info = vcf_var.info
-                        # Skip no suitable variants
-                        if !haskey(info, "FREQ") || !haskey(info, "RS")
-                            @warn "No required filed FREQ or RS for $(vcf_var.rsid) at $(vcf_var.pos) ($variant_pos) - skipping"
-                            continue
-                        end
-                        # Allow for missing dbSNPBuildID field, not to classify valid rsid as unknown
-                        info["dbSNPBuildID"] = get(info, "dbSNPBuildID", "")
-
-                        # Extract groups
-                        groups = FrequencyAnalysis.extract_groups_and_subgroups(info["FREQ"])
-
-                        uncommon_variant_found = []
-                        dataset_found = false
-                        # Iterate datasets for this variant
-                        for dataset in ["GnomAD", "ExAC", "TOPMED", "TOMMO", "dbGaP_PopFreq", "KOREAN", "1000Genomes"] #, "SGDP_PRJ"]
-                        #for dataset in ["dbGaP_PopFreq"]
-                            if haskey(groups, dataset)
-                                adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
-                                if FrequencyAnalysis.has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
-                                    push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
-                                    dataset_found = true
-                                    variant_found = true
-                                    break
-                                else
-                                    push!(uncommon_variant_found, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset, variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, groups[dataset], String(aln_query[j]), String(aln_ref[j])))
-                                    variant_found = true
-                                end
-                            end
-                        end
-                        if haskey(info, "COMMON")
-                            push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", "COMMON", variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt, ones(length(alt)+1), String(aln_query[j]), String(aln_ref[j])))
-                            dataset_found = true
-                            variant_found = true
-                        end
-                        if dataset_found == true
-                            # No need to add more rows with the same rsid given that we have already found it
-                            break
-                        elseif length(uncommon_variant_found) > 0
-                            push!(variant_rows, first(uncommon_variant_found))
-                        end
-                    end # End of for loop for vcf_vars
-                    if variant_found == false
-                        @info "No variant found for $query_name at position $variant_pos"
-                        push!(variant_rows, (query_name, "rsUNK", "-", "-", variant_pos, variant_pos + genomic_position-1, variant_nt, "-", "-", [0.0], String(aln_query[j]), String(aln_ref[j])))
-                    end
-                end # End of for loop for variant_pos
-            end
-        end
-        var_df = DataFrame(variant_rows, ["allele_name","rsid","dbSNP", "evidence", "aln_pos","genome_pos","query_variant","vcf_ref","vcf_alt","freq","aln_query","aln_ref"])
-        return var_df
-    end
-
-    function remove_common_keys!(uncommon, common)
-        for key in keys(common)
-            if haskey(uncommon, key)
-                delete!(uncommon, key)
-            end
-        end
-    end
-
-    function classify_variants(all_variants_df::DataFrame; threshold::Float64=0.0001)
-        common_rows = []
-        for group in groupby(all_variants_df, :allele_name)
-            uncommons = Dict{Int, String}()
-            commons = Dict{Int, String}()
-            for row in eachrow(group)
-                for (v, c) in zip([row.vcf_ref, row.vcf_alt...], row.freq)
-                    adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, row.evidence)
-                    if ((v == row.query_variant) && (c >= adjusted_threshold))
-                         # Only one SNP per position when dececided if its common or uncommon
-                        if !haskey(commons, row.aln_pos)
-                            commons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
-                        end
-                    else#if (v == row.query_variant)
-                        # Only one SNP per position when dececided if its common or uncommon
-                        if !haskey(uncommons, row.aln_pos)
-                            uncommons[row.aln_pos] = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
-                        end
-                    end
-                end
-            end
-            # Sort
-            uncommons = sort(uncommons)
-            commons = sort(commons)
-            # Filter out common variants if they end-up in both categories
-            remove_common_keys!(uncommons, commons)
-            # Join the results
-            uncommons_str = join(values(uncommons),";")
-            uncommon_length = length(uncommons)
-            commons_str = join(values(commons),';')
-            push!(common_rows, (group.allele_name[1], uncommon_length, uncommons_str, length(commons), commons_str))
-        end
-        common_df = DataFrame(common_rows,[:allele_name, :uncommon, :uncommon_str, :common, :common_str])
-
-        return common_df
-    end
+    using .VariantClassification
 
     function parse_commandline(args)
         s = ArgParseSettings()
@@ -254,14 +129,14 @@ module IgSNPer
             sam_records = FileIO.read_alignment_file(sam_name)
             vcf_records = FileIO.read_variants_file(vcf_name)
             @info "Scoring region for $(key.gene)..."
-            scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, start_coords)
+            scored = VariantClassification.score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, start_coords)
             push!(grouped_scores, scored)
             CSV.write(variants_name, scored, delim='\t')
         end
         all_variants_df = vcat(grouped_scores...)
         transform!(all_variants_df, :allele_name => ByRow(x -> split(x, '*')[1]) => :gene)
 
-        common_df = classify_variants(all_variants_df, threshold=threshold)
+        common_df = VariantClassification.classify_variants(all_variants_df, threshold=threshold)
         sort!(common_df, :uncommon, rev=true)
         @info "Writing output to $output_tsv"
         CSV.write(output_tsv, common_df, delim='\t')
