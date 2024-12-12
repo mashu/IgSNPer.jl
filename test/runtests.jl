@@ -3,6 +3,16 @@ using Test
 using DataFrames
 using XAM
 using VariantCallFormat
+using IgSNPer.FileIO: read_sequence_file, read_coordinates_file, load_config, read_variants_file, read_alignment_file
+using IgSNPer.SystemOps: execute_call, vcf_region
+using IgSNPer.SequenceOps: exclude_ranges, ins2nt, mutate_sequence, cigar_like, realign_to_reference
+using IgSNPer.Types: VariantRecord, extract_coordinates, query_to_df
+using IgSNPer.VariantRecords: create_records
+using IgSNPer.FrequencyAnalysis: has_common
+using IgSNPer.VariantClassification: score_region, remove_common_keys!
+
+const RUN_DIR = "run"
+mkpath(RUN_DIR)
 
 @testset "IgSNPer.jl" begin
     @testset "VariantRecord" begin
@@ -15,7 +25,7 @@ using VariantCallFormat
     end
 
     @testset "read_fasta" begin
-        records = read_fasta("data/test.fa")
+        records = read_sequence_file("data/test.fa")
         @test length(records) == 2
         @test records[1][1] == "A*01"
         @test records[2][1] == "B*02"
@@ -24,7 +34,7 @@ using VariantCallFormat
     end
 
     @testset "read_tsv" begin
-        df = read_tsv("data/test.tsv")
+        df = read_coordinates_file("data/test.tsv")
         @test size(df) == (2, 3)
         @test df[1, :A] == 1
         @test df[1, :B] == 2
@@ -67,41 +77,42 @@ using VariantCallFormat
         @test execute_call("bgzip -kf data/GCF_000001405.25") == true
         @test execute_call("bgzip -kf data/GCF_000001405.25_GRCh37.p13_genomic.fna") == true
         @test execute_call("bwa index data/GCF_000001405.25_GRCh37.p13_genomic.fna.gz") == true
+        @test execute_call("bcftools index data/GCF_000001405.25.gz -f") == true
     end
 
-    @testset "load_json_file" begin
+    @testset "load_config" begin
         json_file = "../mapping.json"
-        json_data = load_json_file(json_file)
+        json_data = load_config(json_file)
         @test json_data["37"] !== nothing
         @test json_data["38"] !== nothing
     end
 
     @testset "vcf_region" begin
         json_file = "../mapping.json"
-        json_data = load_json_file(json_file)
+        json_data = load_config(json_file)
         group = DataFrame(allele=["A*01", "A*01"], sequence=["ACGT", "ACGT"], gene=["A", "A"], assembly=[37, 38])
         key = (assembly=37, chromosome="1", start_coord=100, stop_coord=200, gene="A")
         vcf_name, sam_name = vcf_region(group, key, json_data)
         @test isfile(vcf_name)
         @test isfile(sam_name)
     end
-    
+
     @testset "realign_to_reference" begin
-        query_name = "A_query.fa"
-        reference_name = "A_reference.fa"
+        query_name = "run/A_query.fa"
+        reference_name = "run/A_reference.fa"
         aligned_sequence = realign_to_reference(query_name, reference_name)
         @test length(aligned_sequence) == 4
     end
 
-    @testset "read_sam" begin
-        sam_records = read_sam("data/test.sam")
+    @testset "read_alignment_file" begin
+        sam_records = read_alignment_file("data/test.sam")
         @test length(sam_records) == 2
         @test SAM.tempname(sam_records[1]) == "A*01"
         @test SAM.tempname(sam_records[2]) == "A*01"
     end
 
-    @testset "read_vcf" begin
-        vcf_records = read_vcf("data/test.vcf")
+    @testset "read_variants_file" begin
+        vcf_records = read_variants_file("data/test.vcf")
         @test length(vcf_records) == 1
         @test VCF.pos(vcf_records[1]) == 167
     end
@@ -114,14 +125,14 @@ using VariantCallFormat
     end
 
     @testset "create_records" begin
-        vcf_records = read_vcf("data/test.vcf")
+        vcf_records = read_variants_file("data/test.vcf")
         records = create_records(vcf_records)
         @test length(records) == 1
         @test records[1].pos == 167
     end
 
     @testset "extract_sam_info" begin
-        sam_records = read_sam("data/test.sam")
+        sam_records = read_alignment_file("data/test.sam")
         aligned_sequences, aligned_positions, aligned_names = extract_sam_info(sam_records)
         @test length(aligned_sequences) == 2
         @test length(aligned_positions) == 2
@@ -155,8 +166,8 @@ using VariantCallFormat
         aln_query = ["T", "G", "G", "T", "A"]
         aln_ref = ["A", "C", "G", "T", "A"]
         start = Dict("A"=>1, "B"=>1)
-        sam_records = read_sam(sam_name)
-        vcf_records = read_vcf(vcf_name)
+        sam_records = read_alignment_file(sam_name)
+        vcf_records = read_variants_file(vcf_name)
         scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, start)
         @test size(scored) == (3, 12)
     end
@@ -172,7 +183,7 @@ using VariantCallFormat
         @test sum([a!=b for (a,b) in zip(mutate_sequence("ACGTACGT", 1),"ACGTACGT")]) == 1
     end
 
-    @testset "cigar_like" begin  
+    @testset "cigar_like" begin
         @test cigar_like("ATGCATGC","ATGGATAC") == "2C_5G"
     end
 end
