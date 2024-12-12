@@ -21,74 +21,15 @@ module IgSNPer
     include("SequenceOps.jl")
     include("FrequencyAnalysis.jl")
     include("VariantRecords.jl")
+    include("SAMRecords.jl")
+    include("SystemOps.jl")
     using .FileIO
     using .Types
     using .SequenceOps
     using .FrequencyAnalysis
     using .VariantRecords
-
-    function execute_call(cmd::String)
-        @info "Executing command: $cmd"
-        if Sys.which("sh") === nothing
-            @warn "The 'sh' shell is not available on this system. Command cannot be executed."
-            return false
-        end
-        try
-            run(`sh -c $cmd`)
-        catch e
-            @error "Failed to execute command: $cmd. Error: $e"
-            return false
-        end
-        return true
-    end
-
-    function vcf_region(group, key, assembly_to_files)
-        Sys.which("samtools") === nothing && error("samtools is not available on this system.")
-        Sys.which("bwa") === nothing && error("bwa is not available on this system.")
-        Sys.which("bcftools") === nothing && error("bcftools is not available on this system.")
-        vcf_path, fasta_path, chromosome_names = assembly_to_files["$(key.assembly)"]
-        chromosome_name = chromosome_names[key.chromosome]
-        reference_name = "$(key.gene)_reference.fa"
-        query_name = "$(key.gene)_query.fa"
-        sam_name = "$(key.gene)_alignment.sam"
-        @info "Extracting reference sequence for $(key.gene) in region $(key.chromosome):$(key.start_coord)-$(key.stop_coord)"
-        cmd = "samtools faidx $(fasta_path) $(chromosome_name):$(key.start_coord)-$(key.stop_coord) > $reference_name"
-        execute_call(cmd)
-        cmd = "bwa index $reference_name"
-        execute_call(cmd)
-        @info "Writing query sequences to $query_name"
-        open(query_name, "w") do io
-            for row in eachrow(group)
-                write(io, ">", row.allele, "\n", row.sequence, "\n")
-            end
-        end
-        cmd = "bwa mem $reference_name $query_name > $sam_name"
-        execute_call(cmd)
-
-        @info "Extracting possible variants for a gene $(key.gene) in region $(key.chromosome):$(key.start_coord)-$(key.stop_coord)"
-        vcf_name = "$(key.gene)_dbSNP.vcf"
-        cmd = "bcftools view -r $(chromosome_name):$(key.start_coord)-$(key.stop_coord) $vcf_path > $vcf_name"
-        execute_call(cmd)
-        return vcf_name, sam_name
-    end
-
-    function extract_sam_info(sam_records)
-        aligned_sequences = Vector{Vector{DNA}}()
-        positions = Int[]
-        sequence_names = String[]
-        for record in sam_records
-            push!(aligned_sequences, collect(SAM.sequence(record)))
-            refname = SAM.hasrefname(record) ? SAM.refname(record) : "NA"
-            coordinates = extract_coordinates(refname)
-            start = coordinates === nothing ? 0 : coordinates[2]
-            if start == 0
-                @warn "Reference name in VCF file does not match expected pattern: $refname"
-            end
-            push!(positions, start)
-            push!(sequence_names, SAM.tempname(record))
-        end
-        return aligned_sequences, positions, sequence_names
-    end
+    using .SAMRecords
+    using .SystemOps
 
     function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gene_start; threshold=0.0001)
         # Use custom records so gaps match dashes
