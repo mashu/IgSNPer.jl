@@ -14,6 +14,15 @@ module VariantClassification
     end
 
     """
+    Create a variant row tuple consistently
+    """
+    function create_variant_row(query_name, rsid, dbsnp_build, dataset, variant_pos, genomic_position,
+                              variant_nt, ref, alt, freqs, aln_query, aln_ref)
+        (query_name, rsid, dbsnp_build, dataset, variant_pos, variant_pos + genomic_position-1,
+         variant_nt, ref, alt, freqs, String(aln_query), String(aln_ref))
+    end
+
+    """
     Remove common keys between two dictionaries
     """
     function remove_common_keys!(uncommon, common)
@@ -60,8 +69,9 @@ module VariantClassification
     Process assembly sequence (no variants)
     """
     function process_assembly_sequence!(variant_rows, query_name, genomic_position, aln_query, aln_ref)
-        push!(variant_rows, (query_name, "", "", "Assembly", 0, genomic_position, "", "", "",
-              [1.0], String(aln_query), String(aln_ref)))
+        push!(variant_rows, create_variant_row(
+            query_name, "", "", "Assembly", 0, genomic_position,
+            "", "", "", [1.0], aln_query, aln_ref))
         @info "Assembly sequence - no variants found for $query_name"
     end
 
@@ -93,25 +103,28 @@ module VariantClassification
                     if haskey(groups, dataset)
                         adjusted_threshold = FrequencyAnalysis.adjust_threshold(threshold, dataset)
                         if FrequencyAnalysis.has_common(groups[dataset], ref, alt, variant_nt, threshold=adjusted_threshold)
-                            push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset,
-                                               variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt,
-                                               groups[dataset], String(aln_query), String(aln_ref)))
+                            push!(variant_rows, create_variant_row(
+                                query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset,
+                                variant_pos, genomic_position, variant_nt, ref, alt,
+                                groups[dataset], aln_query, aln_ref))
                             dataset_found = true
                             variant_found = true
                             break
                         else
-                            push!(uncommon_variant_found, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset,
-                                                       variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt,
-                                                       groups[dataset], String(aln_query), String(aln_ref)))
+                            push!(uncommon_variant_found, create_variant_row(
+                                query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", dataset,
+                                variant_pos, genomic_position, variant_nt, ref, alt,
+                                groups[dataset], aln_query, aln_ref))
                             variant_found = true
                         end
                     end
                 end
 
                 if haskey(info, "COMMON")
-                    push!(variant_rows, (query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", "COMMON",
-                                     variant_pos, variant_pos + genomic_position-1, variant_nt, ref, alt,
-                                     ones(length(alt)+1), String(aln_query), String(aln_ref)))
+                    push!(variant_rows, create_variant_row(
+                        query_name, "rs$(info["RS"])", "$(info["dbSNPBuildID"])", "COMMON",
+                        variant_pos, genomic_position, variant_nt, ref, alt,
+                        ones(length(alt)+1), aln_query, aln_ref))
                     dataset_found = true
                     variant_found = true
                 end
@@ -125,9 +138,9 @@ module VariantClassification
 
             if !variant_found
                 @info "No variant found for $query_name at position $variant_pos"
-                push!(variant_rows, (query_name, "rsUNK", "-", "-", variant_pos,
-                      variant_pos + genomic_position-1, variant_nt, "-", "-", [0.0],
-                      String(aln_query), String(aln_ref)))
+                push!(variant_rows, create_variant_row(
+                    query_name, "rsUNK", "-", "-", variant_pos, genomic_position,
+                    variant_nt, "-", "-", [0.0], aln_query, aln_ref))
             end
         end
     end
