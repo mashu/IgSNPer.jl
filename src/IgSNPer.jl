@@ -67,6 +67,9 @@ module IgSNPer
                 help = "Number of mutations to introduce in the query sequences"
                 arg_type = Int
                 default = 1
+            "--aggtsv", "-a"
+                help = "Save aggregated TSV variant data for the alleles"
+                arg_type = String
         end
         return parse_args(args, s)
     end
@@ -77,6 +80,7 @@ module IgSNPer
         input_fasta = parsed_args["fasta"]
         input_tsv = parsed_args["tsv"]
         output_tsv = parsed_args["output"]
+        agg_tsv = parsed_args["aggtsv"]
         threshold = parsed_args["frequency"]
         mutations = parsed_args["num_mutations"]
 
@@ -149,7 +153,11 @@ module IgSNPer
         end
         all_variants_df = vcat(grouped_scores...)
         transform!(all_variants_df, :allele_name => ByRow(x -> split(x, '*')[1]) => :gene)
-
+        # Aggregate found variants in TSV
+        if agg_tsv !== nothing
+            @info "Aggregating found variants in $agg_tsv"
+            CSV.write(agg_tsv, all_variants_df, delim='\t')
+        end
         common_df = VariantClassification.classify_variants(all_variants_df, threshold=threshold)
         sort!(common_df, :uncommon, rev=true)
         @info "Writing output to $output_tsv"

@@ -100,7 +100,7 @@ if [ -f "data/GCF_000001405.25_GRCh37.p13_genomic.fna.gz" ] && [ -f "data/GCF_00
     echo "All required files are available. Running analysis..."
     
     # Run the analysis
-    julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); IgSNPer.julia_main()' -- -n 0 "$fasta_file" data/coordinates.tsv $2
+    julia --project=@. -e 'using Pkg; Pkg.instantiate(); include("src/IgSNPer.jl"); IgSNPer.julia_main()' -- -n 0 "$fasta_file" data/coordinates.tsv $2 -a evidence.tsv
 else
     echo "Some required files are missing. Please check the downloads and try again."
 fi
