@@ -9,7 +9,7 @@ using IgSNPer.SequenceOps: exclude_ranges, ins2nt, mutate_sequence, cigar_like, 
 using IgSNPer.Types: VariantRecord, extract_coordinates, query_to_df
 using IgSNPer.VariantRecords: create_records
 using IgSNPer.FrequencyAnalysis: has_common
-using IgSNPer.VariantClassification: score_region, remove_common_keys!
+using IgSNPer.VariantClassification: score_region
 
 const RUN_DIR = "run"
 mkpath(RUN_DIR)
@@ -170,12 +170,6 @@ mkpath(RUN_DIR)
         vcf_records = read_variants_file(vcf_name)
         scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, start)
         @test size(scored) == (3, 12)
-    end
-
-    @testset "remove_common_keys!" begin
-        groups = Dict("1"=>1, "2"=>2, "3"=>3)
-        remove_common_keys!(groups, Dict("2"=>2))
-        @test length(groups) == 2
     end
 
     @testset "mutate_sequence" begin
