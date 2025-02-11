@@ -27,9 +27,13 @@ module VariantClassification
         common_variants::Dict{Int, String}
     end
 
+    # const DATASET_PRIORITIES = [
+    #     "dbGaP_PopFreq", "ExAC", "TOPMED", "TOMMO",
+    #     "KOREAN", "GnomAD", "1000Genomes"
+    # ]
     const DATASET_PRIORITIES = [
         "dbGaP_PopFreq", "ExAC", "TOPMED", "TOMMO",
-        "KOREAN", "GnomAD", "1000Genomes"
+        "KOREAN"
     ]
 
     """
@@ -127,12 +131,14 @@ module VariantClassification
             end
 
             for (variant_pos, variant_nt) in aln_pos[j]
-                vcf_vars = filter(x -> x.pos == variant_pos + genomic_position-1, variant_records)
+                #vcf_vars = filter(x -> x.pos == variant_pos + genomic_position-1, variant_records)
+                actual_genomic_pos = genomic_position + variant_pos - 1
+                vcf_vars = filter(x -> x.pos == actual_genomic_pos, variant_records)
 
                 common_variant_found = false
                 for vcf_var in vcf_vars
                     result = process_variant_record(
-                        vcf_var, variant_nt, variant_pos, genomic_position,
+                        vcf_var, variant_nt, variant_pos, actual_genomic_pos,
                         threshold, query_name, aln_query[j], aln_ref[j]
                     )
 
@@ -146,7 +152,7 @@ module VariantClassification
                 # If no common variant found, always use rsUNK
                 if !common_variant_found
                     push!(results, create_unknown_variant(
-                        query_name, variant_pos, genomic_position,
+                        query_name, variant_pos, actual_genomic_pos,
                         variant_nt, aln_query[j], aln_ref[j]
                     ))
                 end
