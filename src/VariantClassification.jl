@@ -86,11 +86,14 @@ module VariantClassification
 
         # Handle COMMON flag as special case
         if haskey(info, "COMMON")
-            return create_variant_info(
-                query_name, "rs$(info["RS"])", dbsnp_build, "COMMON",
-                variant_pos, genomic_position, variant_nt, vcf_var.ref,
-                vcf_var.alt, ones(length(vcf_var.alt)+1), aln_query, aln_ref
-            )
+            # Check if the variant type matches before accepting it
+            if variant_nt in vcf_var.alt || variant_nt == vcf_var.ref
+                return create_variant_info(
+                    query_name, "rs$(info["RS"])", dbsnp_build, "COMMON",
+                    variant_pos, genomic_position, variant_nt, vcf_var.ref,
+                    vcf_var.alt, ones(length(vcf_var.alt)+1), aln_query, aln_ref
+                )
+            end
         end
 
         return nothing
