@@ -33,7 +33,7 @@ module VariantClassification
     # ]
     const DATASET_PRIORITIES = [
         "dbGaP_PopFreq", "ExAC", "TOPMED", "TOMMO",
-        "KOREAN"
+        "KOREAN","GoESP"
     ]
 
     """
