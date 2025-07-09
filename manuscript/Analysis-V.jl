@@ -30,9 +30,9 @@ end
 # Load raw FASTA
 imgt_raw = read_fasta("dbdata/IMGT/IGHV.fasta")
 @assert length(imgt_raw) > 1 "Missing IMGT data - no sequences found"
-kihdb_raw = read_fasta("dbdata/KIHDB/JUNE_29_V.fasta")
+kihdb_raw = read_fasta("dbdata/KIHDB/FEB_12_IGHV.fasta")
 @assert length(kihdb_raw) > 1 "Missing KIHDB data - no sequences found"
-ogrdb_raw = filter(x->startswith(x[1],"IGHV"), read_fasta("dbdata/OGRDB/Human_IGH_VDJ_rev_8_ungapped_ex.fasta"))
+ogrdb_raw = filter(x->startswith(x[1],"IGHV"), read_fasta("dbdata/OGRDB/Homo_sapiens_IGH_VDJ_rev_9_ungapped_ex.fasta"))
 @assert length(ogrdb_raw) > 1 "Missing OGRDB data - no sequences found"
 
 # Ban some genes we don't compare
@@ -129,17 +129,17 @@ write_fasta("OGRDBseq_V.fasta", sort(ogrdb_raw, by=first))
 # Run SNPer
 include("../src/IgSNPer.jl")
 using .IgSNPer
-IgSNPer.real_main(["IMGTseq_V.fasta","data/coordinates.tsv", "IMGT_V_snper-03-07-2024.tsv" ,"-m","0","--json","../mapping.json"])
-IgSNPer.real_main(["KIHDBseq_V.fasta","data/coordinates.tsv", "KIHDB_V_snper-03-07-2024.tsv" ,"-m","0","--json","../mapping.json"])
-IgSNPer.real_main(["OGRDBseq_V.fasta","data/coordinates.tsv", "OGRDB_V_snper-03-07-2024.tsv" ,"-m","0","--json","../mapping.json"])
+IgSNPer.real_main(["IMGTseq_V.fasta","data/coordinates.tsv", "IMGT_V_snper-07-Feb-2025.tsv" ,"-n","0","--json","../mapping.json"])
+IgSNPer.real_main(["KIHDBseq_V.fasta","data/coordinates.tsv", "KIHDB_V_snper-07-Feb-2025.tsv" ,"-n","0","--json","../mapping.json"])
+IgSNPer.real_main(["OGRDBseq_V.fasta","data/coordinates.tsv", "OGRDB_V_snper-07-Feb-2025.tsv" ,"-n","0","--json","../mapping.json"])
 
 # Combine results for plotting frequency
-imgt_common = CSV.read("IMGT_V_snper-03-07-2024.tsv", DataFrame, delim='\t')
-kihdb_common = CSV.read("KIHDB_V_snper-03-07-2024.tsv", DataFrame, delim='\t')
-ogrdb_common = CSV.read("OGRDB_V_snper-03-07-2024.tsv", DataFrame, delim='\t')
+imgt_common = CSV.read("IMGT_V_snper-07-Feb-2025.tsv", DataFrame, delim='\t')
+kihdb_common = CSV.read("KIHDB_V_snper-07-Feb-2025.tsv", DataFrame, delim='\t')
+ogrdb_common = CSV.read("OGRDB_V_snper-07-Feb-2025.tsv", DataFrame, delim='\t')
 
 imgt_common[:,:database] .= "IMGT"
-kihdb_common[:,:database] .= "KIHDB"
+kihdb_common[:,:database] .= "KIAVRA"
 ogrdb_common[:,:database] .= "AIRR-C"
 
 imgt_exclusive = filter(x->x.allele_name in imgt_only_kihdb_only_names, imgt_common)
@@ -159,8 +159,8 @@ df_freq[df_freq.uncommon .>= 10,:uncommon] .= 10
 df_freq[:,:score] .= map(x->x >= 10 ? "10+" : "$x", df_freq.uncommon)
 
 # Write stacked bar data for plotting in R
-open("common_freq-03-07-2024.tsv", "w") do io
-    println(io, "database\tuncommon\tconunt\tfrequency\tscore")
+open("common_freq-07-Feb-2025.tsv", "w") do io
+    println(io, "database\tuncommon\tcount\tfrequency\tscore")
     for row in eachrow(df_freq)
         println(io, join(row, "\t"))
     end
@@ -177,8 +177,8 @@ df_freq[df_freq.uncommon .>= 10,:uncommon] .= 10
 df_freq[:,:score] .= map(x->x >= 10 ? "10+" : "$x", df_freq.uncommon)
 
 # Write stacked bar data for plotting in R
-open("common_freq-all-03-07-2024.tsv", "w") do io
-    println(io, "database\tuncommon\tconunt\tfrequency\tscore")
+open("common_freq-all-07-Feb-2025.tsv", "w") do io
+    println(io, "database\tuncommon\tcount\tfrequency\tscore")
     for row in eachrow(df_freq)
         println(io, join(row, "\t"))
     end
