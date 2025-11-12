@@ -1,3 +1,9 @@
+*.RData
+*.RHistory
+*lock*
+*log*
+*Manifest.toml*
+tmp/*
 *.jl.*.cov
 *.jl.cov
 *.jl.mem
@@ -10,8 +16,9 @@
 *.txt
 *.gz
 *.R
+*.pdf
 *Rproj
-*.RData
+*.py
 *.Rhistory
 *.Rproj.user
 Manifest.toml
@@ -22,6 +29,5 @@ test/data/*
 .Rproj.user
 manuscript/*
 *log
-tmp/*
 public/*
 run/*
