@@ -27,13 +27,18 @@ function write_sequence(filepath::String, sequences::Vector{String})
     end
 end
 
+# Data file paths
+const IMGT_FASTA_PATH = "dbdata/IMGT/IGHV.fasta"
+const KIHDB_FASTA_PATH = "dbdata/KIHDB/FEB_12_IGHV.fasta"
+const OGRDB_FASTA_PATH = "dbdata/OGRDB/Homo_sapiens_IGH_VDJ_rev_9_ungapped_ex.fasta"
+
 # Load raw FASTA
-imgt_raw = read_fasta("dbdata/IMGT/IGHV.fasta")
-@assert length(imgt_raw) > 1 "Missing IMGT data - no sequences found"
-kihdb_raw = read_fasta("dbdata/KIHDB/FEB_12_IGHV.fasta")
-@assert length(kihdb_raw) > 1 "Missing KIHDB data - no sequences found"
-ogrdb_raw = filter(x->startswith(x[1],"IGHV"), read_fasta("dbdata/OGRDB/Homo_sapiens_IGH_VDJ_rev_9_ungapped_ex.fasta"))
-@assert length(ogrdb_raw) > 1 "Missing OGRDB data - no sequences found"
+imgt_raw = read_fasta(IMGT_FASTA_PATH)
+@assert length(imgt_raw) > 1 "Missing IMGT data - no sequences found in file: $IMGT_FASTA_PATH"
+kihdb_raw = read_fasta(KIHDB_FASTA_PATH)
+@assert length(kihdb_raw) > 1 "Missing KIHDB data - no sequences found in file: $KIHDB_FASTA_PATH"
+ogrdb_raw = filter(x->startswith(x[1],"IGHV"), read_fasta(OGRDB_FASTA_PATH))
+@assert length(ogrdb_raw) > 1 "Missing OGRDB data - no sequences found in file: $OGRDB_FASTA_PATH"
 
 # Ban some genes we don't compare
 ban_list = ["IGHV4-38-2", "IGHV3-30-5","IGHV3-62","IGHV3-NL1*01"]
@@ -70,8 +75,9 @@ imgt_germline = replace.(imgt_germline, "IGHV4-4*05" => "IGHV4-4B*05")
 imgt_germline = replace.(imgt_germline, "IGHV4-4*10" => "IGHV4-4B*10")
 imgt_germline = replace.(imgt_germline, "IGHV4-4*06" => "IGHV4-4A*06")
 imgt_germline = replace.(imgt_germline, "IGHV4-4*07" => "IGHV4-4A*07")
-imgt_germline = replace.(imgt_germline, "IGHV4-4*08" => "IGHV4-4A*08")
 imgt_germline = replace.(imgt_germline, "IGHV4-4*12" => "IGHV4-4A*12")
+imgt_germline = replace.(imgt_germline, "IGHV4-4*08" => "IGHV4-4A*08")
+imgt_germline = replace.(imgt_germline, "IGHV4-4*09" => "IGHV4-4A*09")
 
 
 # Also databases
