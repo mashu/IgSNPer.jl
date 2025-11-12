@@ -1,6 +1,6 @@
 name = "IgSNPer"
 uuid = "1a2b2a68-4d51-4021-a5e7-c5ce70a9c5b5"
-version = "2.0.0-DEV"
+version = "1.0.0"
 authors = ["Mateusz Kaduk <mateusz.kaduk@gmail.com> and contributors"]
 
 [deps]
