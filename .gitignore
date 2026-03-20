@@ -27,8 +27,11 @@ docs/build/
 data/*
 test/data/*
 .Rproj.user
+<<<<<<< HEAD
 manuscript/*
 *log
 public/*
 run/*
 
+=======
+>>>>>>> 8c38d02 (Analysis-DJ.jl: Update to handle J6*05N rehashed to IGHJ6*05_S6029, which has tandem repeats and D5-18*02 which really is D5-12.)
