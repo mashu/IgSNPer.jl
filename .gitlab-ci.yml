@@ -57,15 +57,17 @@ build_binary:
     - tags
 
 pages:
-  image: julia:1.0
+  image: julia:1.10
   stage: deploy
   script:
     - apt-get update -qq && apt-get install -y git
     - |
       julia --project=docs -e '
         using Pkg
-        Pkg.develop(PackageSpec(url="https://github.com/mashu/SimplePipelines.jl"))
-        Pkg.develop(PackageSpec(path=pwd()))
+        Pkg.develop([
+          PackageSpec(url="https://github.com/mashu/SimplePipelines.jl"),
+          PackageSpec(path=pwd()),
+        ])
         Pkg.instantiate()
         using Documenter: doctest
         using IgSNPer

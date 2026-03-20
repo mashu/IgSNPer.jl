@@ -1,3 +1,4 @@
 [deps]
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 IgSNPer = "1a2b2a68-4d51-4021-a5e7-c5ce70a9c5b5"
+SimplePipelines = "01cec563-5001-4a35-82a7-0a4ff79c2cf4"

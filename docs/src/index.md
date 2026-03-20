@@ -6,6 +6,17 @@ CurrentModule = IgSNPer
 
 IgSNPer maps SNP evidence from dbSNP (GRCh37/GRCh38) to allele sequences and reports common/uncommon variants per allele.
 
+## API Reference
+
+```@docs
+IgSNPer.IgSNPer
+```
+
+```@autodocs
+Modules = [IgSNPer]
+Order = [:type, :function]
+```
+
 ## Requirements
 
 - Julia (recommended: 1.10+)
