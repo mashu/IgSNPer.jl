@@ -1,56 +1,49 @@
-module FrequencyAnalysis
-    export extract_groups_and_subgroups, has_common, adjust_threshold, DATASET_SIZES
+"""
+Frequency analysis: parsing VCF FREQ fields, threshold adjustment, and common-variant detection.
+"""
 
-    # Dataset sizes for threshold correction
-    const DATASET_SIZES = Dict(
-        "1000Genomes" => 2504,
-        "GnomAD" => 71702,
-        "ExAC" => 60706,
-        "TOPMED" => 158000,
-        "TOMMO" => 8380,
-        "dbGaP_PopFreq" => 1000000,
-        "KOREAN" => 1465
-    )
+export extract_groups_and_subgroups, has_common, adjust_threshold
 
-    """
-    Extract groups and their frequency values from VCF INFO field
-    """
-    function extract_groups_and_subgroups(data_str::String)
-        groups_and_subgroups = Dict{String, Vector{Float64}}()
-        group_matches = split(data_str, "|")
+"""
+    extract_groups_and_subgroups(freq_str) -> Dict{String, Vector{Float64}}
 
-        for group_match in group_matches
-            regex_pattern = r"([^:]+):(.+)"
-            match_result = match(regex_pattern, group_match)
-
-            if match_result !== nothing
-                group_name = match_result.captures[1]
-                subgroup_str = match_result.captures[2]
-                subgroups = split(subgroup_str, ",")
-                parsed_subgroups = [v == "." || isempty(v) ? 0.0 : parse(Float64, v) for v in subgroups]
-                groups_and_subgroups[group_name] = parsed_subgroups
-            end
-        end
-        return groups_and_subgroups
+Parse a VCF INFO FREQ field into dataset → frequency-vector mapping.
+Format: "dataset1:freq1,freq2|dataset2:freq1,freq2,freq3"
+"""
+function extract_groups_and_subgroups(freq_str::AbstractString)
+    groups = Dict{String, Vector{Float64}}()
+    for part in split(freq_str, '|')
+        m = match(r"([^:]+):(.+)", part)
+        m === nothing && continue
+        name = m.captures[1]
+        freqs = [v == "." || isempty(v) ? 0.0 : parse(Float64, v) for v in split(m.captures[2], ',')]
+        groups[name] = freqs
     end
+    groups
+end
 
-    """
-    Check if variant is common in the population based on frequency threshold
-    """
-    function has_common(groups, ref, alt, variant_nt; threshold=0.0001)
-        any((c >= threshold) && (v == variant_nt) for (v, c) in zip([ref, alt...], groups))
-    end
+"""
+    has_common(freqs, ref, alt, variant_nt; threshold=0.0001) -> Bool
 
-    """
-    Adjust threshold based on dataset
-    """
-    function adjust_threshold(base_threshold, dataset)
-        if dataset == "-"
-            return base_threshold + 1.0  # Ensure freq [0.0] is never >= threshold for rsUNK
-        end
-        if dataset == "COMMON" || dataset == "Assembly"
-            return 0  # These are always accepted
-        end
-        return base_threshold
-    end
+Check if `variant_nt` appears in ref/alt alleles with frequency ≥ threshold.
+"""
+function has_common(freqs, ref, alt, variant_nt; threshold=0.0001)
+    alleles = [ref; alt...]
+    any((c >= threshold) && (v == variant_nt) for (v, c) in zip(alleles, freqs))
+end
+
+"""
+    adjust_threshold(base_threshold, dataset) -> Float64
+
+Adjust frequency threshold based on dataset type:
+- Unknown ("-"): returns base + 1.0 (never matches, since freqs ∈ [0,1])
+- "COMMON" or "Assembly": returns 0 (always accepts)
+- Everything else: returns base unchanged
+"""
+function adjust_threshold(base_threshold, dataset::AbstractString;
+                         dataset_thresholds::AbstractDict{<:AbstractString,<:Real}=Dict{String,Float64}())
+    dataset == "-" && return base_threshold + 1.0
+    (dataset == "COMMON" || dataset == "Assembly") && return 0.0
+    haskey(dataset_thresholds, dataset) && return Float64(dataset_thresholds[dataset])
+    base_threshold
 end

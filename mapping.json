@@ -58,5 +58,13 @@
             "X": "NC_000023.11",
             "Y": "NC_000024.10"
         }
-    ]
+    ],
+    "allele_gene_aliases": {
+        "IGHV4-4*01": "IGHV4-4B",
+        "IGHV4-4*02": "IGHV4-4B",
+        "IGHV4-4*03": "IGHV4-4B",
+        "IGHV4-4*07": "IGHV4-4A",
+        "IGHV4-4*08": "IGHV4-4A",
+        "IGHV4-4*09": "IGHV4-4A"
+    }
 }

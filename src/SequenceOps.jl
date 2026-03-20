@@ -1,249 +1,176 @@
-module SequenceOps
-    using BioAlignments
-    using BioSequences
-    using Random
-    using FASTX
+"""
+Sequence operations: mutations, CIGAR-like encoding, alignment, and gap handling.
+"""
 
-    export mutate_sequence, cigar_like, realign_to_reference, exclude_ranges, ins2nt
+using BioAlignments
+using BioSequences
+using Random
 
-    """
-    Introduce random mutations in a DNA sequence
+export mutate_sequence, cigar_like, realign_to_reference, exclude_ranges, ins2nt
 
-    Parameters:
-    - sequence: Input DNA sequence string
-    - num_mutations: Number of mutations to introduce
+"""
+    mutate_sequence(sequence, num_mutations) -> String
 
-    Returns:
-    - Mutated sequence string
-    """
-    function mutate_sequence(sequence::String, num_mutations::Int)
-        nucleotides = ['A', 'C', 'G', 'T']
-        mutable_sequence = collect(sequence)
-        seq_length = length(mutable_sequence)
+Introduce `num_mutations` random point mutations into a DNA sequence.
+Each mutated position gets a different nucleotide than the original.
+"""
+function mutate_sequence(sequence::AbstractString, num_mutations::Int)
+    nucleotides = ('A', 'C', 'G', 'T')
+    chars = collect(sequence)
+    seq_length = length(chars)
+    num_mutations < 0 && throw(ArgumentError("Number of mutations must be non-negative"))
+    num_mutations > seq_length && throw(ArgumentError("Number of mutations ($num_mutations) exceeds sequence length ($seq_length)"))
+    for pos in randperm(seq_length)[1:num_mutations]
+        original = chars[pos]
+        candidates = filter(!=(original), nucleotides)
+        chars[pos] = rand(candidates)
+    end
+    String(chars)
+end
 
-        if num_mutations < 0
-            throw(ArgumentError("Number of mutations must be non-negative"))
-        elseif num_mutations > seq_length
-            throw(ArgumentError("Number of mutations cannot exceed sequence length"))
+"""
+    cigar_like(query, ref) -> String
+
+Generate a CIGAR-like string representing differences between query and reference
+on their reverse complements. Format: "pos1nt1_pos2nt2_..."
+"""
+function cigar_like(query::AbstractString, ref::AbstractString)
+    length(query) == length(ref) || throw(ArgumentError("Sequences must be equal length"))
+    query_rc = String(reverse_complement(LongDNA{4}(query)))
+    ref_rc = String(reverse_complement(LongDNA{4}(ref)))
+    diffs = String[]
+    for (i, (q, r)) in enumerate(zip(query_rc, ref_rc))
+        q != r && push!(diffs, "$(i)$(q)")
+    end
+    join(diffs, "_")
+end
+
+"""
+    exclude_ranges(seq, ranges) -> String
+
+Remove specified ranges from a sequence, keeping everything outside them.
+"""
+function exclude_ranges(seq::AbstractString, ranges::AbstractVector{UnitRange{Int64}})
+    sorted = sort(ranges, by=minimum)
+    parts = String[]
+    cursor = 1
+    for range in sorted
+        lo, hi = minimum(range), maximum(range)
+        lo < cursor && continue
+        lo > cursor && push!(parts, seq[cursor:lo-1])
+        cursor = hi + 1
+    end
+    cursor <= length(seq) && push!(parts, seq[cursor:end])
+    join(parts)
+end
+
+"""
+    ins2nt(query_seq, ref_seq) -> (insertions, updated_query, updated_ref)
+
+Find insertions (gaps in reference) and extract them as (position, nucleotides) tuples.
+Returns the insertion list and both sequences with insertion ranges removed.
+"""
+function ins2nt(query_seq::AbstractString, ref_seq::AbstractString)
+    insertions = findall(r"[\-]+", ref_seq)
+    insertion_nts = [(minimum(ins), query_seq[ins]) for ins in insertions]
+    (insertion_nts, exclude_ranges(query_seq, insertions), exclude_ranges(ref_seq, insertions))
+end
+
+"""
+    realign_to_reference(query_file, ref_file) -> (names, queries, refs, variations)
+
+Realign query sequences to reference using semi-global alignment.
+Returns aligned names, query strings, reference strings, and per-query variation lists.
+"""
+function realign_to_reference(query_file::AbstractString, ref_file::AbstractString)
+    scoremodel = AffineGapScoreModel(EDNAFULL, gap_open=-50, gap_extend=-1)
+    ref_records = read_sequence_file(ref_file)
+    ref_seq = uppercase(last(first(ref_records)))
+    ref_length = length(ref_seq)
+
+    names = String[]
+    queries = String[]
+    refs = String[]
+    variations = Vector{Vector{Tuple{Int,String}}}()
+
+    for (query_name, query_record) in read_sequence_file(query_file)
+        query_rc = String(reverse_complement(LongDNA{4}(query_record)))
+        aln = alignment(pairalign(SemiGlobalAlignment(), query_rc, ref_seq, scoremodel))
+        @info "Realigned query: $query_name\n$aln"
+
+        query_aln = String[]
+        ref_aln = String[]
+        for (q, r) in collect(aln)
+            push!(query_aln, string(q))
+            push!(ref_aln, string(r))
         end
 
-        positions = randperm(seq_length)[1:num_mutations]
-        for pos in positions
-            original_nucleotide = mutable_sequence[pos]
-            possible_mutations = filter(n -> n != original_nucleotide, nucleotides)
-            new_nucleotide = rand(possible_mutations)
-            mutable_sequence[pos] = new_nucleotide
-        end
+        variation_pos = extract_variations(join(query_aln), join(ref_aln), ref_length)
 
-        return String(mutable_sequence)
+        push!(names, query_name)
+        push!(queries, join(query_aln))
+        push!(refs, join(ref_aln))
+        push!(variations, variation_pos)
     end
 
-    """
-    Generate CIGAR-like string representing differences between sequences
+    (names, queries, refs, variations)
+end
 
-    Parameters:
-    - query: Query sequence
-    - ref: Reference sequence
+"""
+    extract_variations(query_str, ref_str, ref_length) -> Vector{Tuple{Int, String}}
 
-    Returns:
-    - String representing positions and types of differences
-    """
-    function cigar_like(query::String, ref::String)
-        if length(query) != length(ref)
-            throw(ArgumentError("Query and reference sequences must be of equal length"))
-        end
+Extract all variations (insertions and SNPs) between aligned query and reference strings.
 
-        cigar = Vector{String}()
-        query_rev = String(reverse_complement(LongDNA{4}(query)))
-        ref_rev = String(reverse_complement(LongDNA{4}(ref)))
+**Fixed bug**: The original code converted per-character vectors to single-element string
+vectors after handling reference insertions, which broke the subsequent gap detection for
+query insertions. This version works with strings throughout.
+"""
+function extract_variations(query_str::AbstractString, ref_str::AbstractString, ref_length::Int)
+    variations = Tuple{Int,String}[]
 
-        for (i, (q, r)) in enumerate(zip(query_rev, ref_rev))
-            if q != r
-                push!(cigar, "$(i)$(q)")
-            end
-        end
-
-        return join(cigar, "_")
+    # Handle insertions in reference (gaps in ref → extra bases in query)
+    if contains(ref_str, '-')
+        ref_insertions, updated_query, updated_ref = ins2nt(query_str, ref_str)
+        append!(variations, ref_insertions)
+        query_str = updated_query
+        ref_str = updated_ref
     end
 
-    """
-    Exclude specified ranges from a sequence
-
-    Parameters:
-    - seq: Input sequence
-    - ranges: Vector of ranges to exclude
-
-    Returns:
-    - Sequence with specified ranges excluded
-    """
-    function exclude_ranges(seq::String, ranges::Vector{UnitRange{Int64}})
-        sort!(ranges, by=x->minimum(x))
-        included_elements = []
-        current_index = 1
-
-        for range in ranges
-            start_index, end_index = minimum(range), maximum(range)
-            if start_index < current_index
-                continue
-            end
-            append!(included_elements, collect(seq[current_index:(start_index - 1)]))
-            current_index = end_index + 1
-        end
-
-        if current_index <= length(seq)
-            append!(included_elements, collect(seq[current_index:end]))
-        end
-
-        return join(included_elements)
-    end
-
-    """
-    Convert insertions to nucleotides and handle sequence adjustments
-
-    Parameters:
-    - query_seq: Query sequence
-    - ref_seq: Reference sequence
-
-    Returns:
-    - Tuple of (insertions_nt, updated_query, updated_ref)
-    """
-    function ins2nt(query_seq, ref_seq)
-        insertions = findall(r"[\-]+", ref_seq)
-        insertions_nt = Vector{Tuple{Int,String}}()
-
-        for ins in insertions
-            push!(insertions_nt, (minimum(ins), query_seq[ins]))
-        end
-
-        return insertions_nt,
-               exclude_ranges(query_seq, insertions),
-               exclude_ranges(ref_seq, insertions)
-    end
-
-    """
-    Realign sequences to reference using semi-global alignment
-
-    Parameters:
-    - query_file: Path to query sequences FASTA file
-    - ref_file: Path to reference sequence FASTA file
-
-    Returns:
-    - Tuple of (aligned_names, aligned_queries, aligned_refs, aligned_variations)
-    """
-    function realign_to_reference(query_file::String, ref_file::String)
-        scoremodel = AffineGapScoreModel(EDNAFULL, gap_open=-50, gap_extend=-1)
-        aligned_name = Vector{String}()
-        aligned_query = Vector{String}()
-        aligned_ref = Vector{String}()
-        aligned_var = Vector{Vector{Tuple{Int,String}}}()
-
-        # Read query and reference sequences
-        query_records = read_fasta(query_file)
-        ref_seq = uppercase.(last(first(read_fasta(ref_file))))
-        ref_length = length(ref_seq)
-
-        for (query_name, query_record) in query_records
-            # Reverse complement and align
-            query_seq = String(reverse_complement(LongDNA{4}(query_record)))
-            aln = alignment(pairalign(SemiGlobalAlignment(), query_seq, ref_seq, scoremodel))
-
-            @info "Realigned query: $query_name\n$aln"
-
-            # Process alignments - fix the String conversion
-            query_alignments = Vector{String}()
-            ref_alignments = Vector{String}()
-
-            # Collect alignment segments properly
-            for (q, r) in collect(aln)
-                push!(query_alignments, string(q))  # Use string() instead of String()
-                push!(ref_alignments, string(r))    # Use string() instead of String()
-            end
-
-            # Handle variations
-            variation_pos = process_alignment_variations(query_alignments, ref_alignments, ref_length)
-
-            # Store results
-            push!(aligned_name, query_name)
-            push!(aligned_query, join(query_alignments))
-            push!(aligned_ref, join(ref_alignments))
-            push!(aligned_var, variation_pos)
-        end
-
-        return aligned_name, aligned_query, aligned_ref, aligned_var
-    end
-
-    """
-    Process variations in aligned sequences
-
-    Helper function for realign_to_reference
-    """
-    function process_alignment_variations(query_alignments::Vector{String},
-                                       ref_alignments::Vector{String},
-                                       ref_length::Int)
-        variation_pos = Vector{Tuple{Int, String}}()
-
-        # Handle insertions in reference
-        if length(ref_alignments) > length(filter(x->x != "-", ref_alignments))
-            insertion_nts, updated_query, updated_ref = ins2nt(
-                join(query_alignments),
-                join(ref_alignments)
-            )
-            append!(variation_pos, insertion_nts)
-            query_alignments = [updated_query]
-            ref_alignments = [updated_ref]
-        end
-
-        # Handle insertions in query
-        if length(query_alignments) > length(filter(x->x != "-", query_alignments))
-            insertion_nts, updated_ref, updated_query = ins2nt(
-                join(ref_alignments),
-                join(query_alignments)
-            )
-            for (pos, ins_nt) in insertion_nts
-                if (pos > 1) && (pos + length(ins_nt) < ref_length)
-                    push!(variation_pos, (pos, "-"^length(ins_nt)))
-                else
-                    for (i, nt) in enumerate(ins_nt)
-                        push!(variation_pos, (pos + i - 1, "-"))
-                    end
+    # Handle insertions in query (gaps in query → extra bases in ref)
+    if contains(query_str, '-')
+        query_insertions, updated_ref, updated_query = ins2nt(ref_str, query_str)
+        for (pos, ins_nt) in query_insertions
+            if (pos > 1) && (pos + length(ins_nt) < ref_length)
+                push!(variations, (pos, "-"^length(ins_nt)))
+            else
+                for (i, nt) in enumerate(ins_nt)
+                    push!(variations, (pos + i - 1, "-"))
                 end
             end
         end
-
-        # Handle single position variations
-        process_single_variations!(variation_pos, query_alignments, ref_alignments)
-
-        return variation_pos
+        query_str = updated_query
+        ref_str = updated_ref
     end
 
-    """
-    Process single nucleotide variations
+    # Handle single nucleotide variations
+    extract_snps!(variations, uppercase(query_str), uppercase(ref_str))
 
-    Helper function for process_alignment_variations
-    """
-    function process_single_variations!(variation_pos::Vector{Tuple{Int, String}},
-                                    query_alignments::Vector{String},
-                                    ref_alignments::Vector{String})
-        @assert length(query_alignments) == length(ref_alignments) "Alignment lengths must match"
+    variations
+end
 
-        query_str = uppercase(join(query_alignments))
-        ref_str = uppercase(join(ref_alignments))
+"""
+    extract_snps!(variations, query_str, ref_str)
 
-        for (i, (q, r)) in enumerate(zip(query_str, ref_str))
-            if (q != r) && (q != '-') && (r != '-')
-                push!(variation_pos, (i, string(q)))
-            end
+Append single-nucleotide mismatches (excluding gaps) to the variations list.
+"""
+function extract_snps!(variations::Vector{Tuple{Int,String}}, query_str::AbstractString, ref_str::AbstractString)
+    length(query_str) == length(ref_str) || throw(ArgumentError(
+        "Alignment lengths must match after gap removal: $(length(query_str)) vs $(length(ref_str))"))
+    for (i, (q, r)) in enumerate(zip(query_str, ref_str))
+        if q != r && q != '-' && r != '-'
+            push!(variations, (i, string(q)))
         end
-    end
-
-    """
-    Helper function to read FASTA files
-    """
-    function read_fasta(filepath::String)
-        records = Vector{Tuple{String, String}}()
-        for record in open(FASTA.Reader, filepath)
-            push!(records, (FASTA.description(record), FASTA.sequence(record)))
-        end
-        return records
     end
 end
+
+
