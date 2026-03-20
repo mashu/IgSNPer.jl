@@ -5,6 +5,7 @@ DocMeta.setdocmeta!(IgSNPer, :DocTestSetup, :(using IgSNPer); recursive=true)
 
 makedocs(;
     modules=[IgSNPer],
+    remotes=nothing,
     authors="Mateusz Kaduk <mateusz.kaduk@gmail.com> and contributors",
     sitename="IgSNPer.jl",
     format=Documenter.HTML(;
