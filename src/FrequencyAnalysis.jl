@@ -42,8 +42,6 @@ Adjust frequency threshold based on dataset type:
 """
 function adjust_threshold(base_threshold, dataset::AbstractString;
                          dataset_thresholds::AbstractDict{<:AbstractString,<:Real}=Dict{String,Float64}())
-    dataset == "-" && return base_threshold + 1.0
-    (dataset == "COMMON" || dataset == "Assembly") && return 0.0
-    haskey(dataset_thresholds, dataset) && return Float64(dataset_thresholds[dataset])
-    base_threshold
+    policy = build_threshold_policy(Float64(base_threshold), dataset_thresholds)
+    threshold_for(policy, dataset)
 end

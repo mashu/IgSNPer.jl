@@ -32,20 +32,24 @@ using Random
 using SimplePipelines
 using PrecompileTools
 
-# Source files (order matters: Types → FileIO → SequenceOps → FrequencyAnalysis → VariantProcessing → Pipeline)
+# Source files (order matters for shared abstractions and methods)
 include("Types.jl")
 include("FileIO.jl")
+include("NameMapping.jl")
+include("ThresholdPolicy.jl")
 include("SequenceOps.jl")
 include("FrequencyAnalysis.jl")
+include("SignificanceStrategies.jl")
 include("VariantProcessing.jl")
 include("Pipeline.jl")
+include("Reporting.jl")
 
 # Re-export public API
 export VariantRecord, extract_coordinates, query_to_df, join_and_report_missing
 export read_sequence_file, read_coordinates_file, read_alignment_file
 export read_variants_file, load_config, extract_sam_info
 export mutate_sequence, cigar_like, realign_to_reference, exclude_ranges, ins2nt
-export extract_groups_and_subgroups, has_common, adjust_threshold
+export extract_groups_and_subgroups, has_common, adjust_threshold, threshold_for
 export create_records, score_region, classify_variants
 export build_gene_pipeline, process_gene_group, check_tools
 
@@ -131,36 +135,6 @@ function read_dataset_weights(config::AbstractDict)
     Dict{String,Float64}(String(k) => Float64(v) for (k, v) in pairs(source))
 end
 
-function read_allele_gene_aliases(config::AbstractDict)
-    source = get(config, "allele_gene_aliases", Dict{String,Any}())
-    Dict{String,String}(String(k) => String(v) for (k, v) in pairs(source))
-end
-
-function strip_sample_suffix(allele_name::AbstractString)
-    replace(allele_name, r"_S\d+$" => "")
-end
-
-function remap_query_alleles(query::AbstractVector{<:Tuple{String,String}},
-                             allele_gene_aliases::AbstractDict{<:AbstractString,<:AbstractString})
-    remapped = Tuple{String,String}[]
-    for (name, seq) in query
-        allele_parts = split(name, '*', limit=2)
-        length(allele_parts) == 2 || throw(ArgumentError("Invalid allele name without '*': $name"))
-        source_gene = allele_parts[1]
-        suffix = allele_parts[2]
-        canonical_name = strip_sample_suffix(name)
-        mapped_gene = if haskey(allele_gene_aliases, name)
-            allele_gene_aliases[name]
-        elseif haskey(allele_gene_aliases, canonical_name)
-            allele_gene_aliases[canonical_name]
-        else
-            source_gene
-        end
-        push!(remapped, ("$(mapped_gene)*$(suffix)", seq))
-    end
-    remapped
-end
-
 """
     generate_mutants(query) -> Vector{Tuple{String, String}}
 
@@ -221,7 +195,9 @@ function real_main(args=[])
     num_mutations = parsed["num_mutations"]
     dataset_thresholds = read_dataset_thresholds(config)
     dataset_weights = read_dataset_weights(config)
-    allele_gene_aliases = read_allele_gene_aliases(config)
+    threshold_policy = build_threshold_policy(threshold, dataset_thresholds)
+    name_mapper = build_name_mapper(config)
+    report_writer = TsvReportWriter()
     significance_mode = Symbol(parsed["significance-mode"])
 
     run_dir = parsed["run-dir"]
@@ -230,7 +206,7 @@ function real_main(args=[])
     # Load input data
     query = read_sequence_file(parsed["fasta"])
     isempty(query) && error("No sequences found in input FASTA file: $(parsed["fasta"])")
-    query = remap_query_alleles(query, allele_gene_aliases)
+    query = map_query_alleles(name_mapper, query)
 
     # Generate and append mutants
     mutants = generate_mutants(query, num_mutations)
@@ -255,28 +231,45 @@ function real_main(args=[])
 
         scored = process_gene_group(group, key, config, gene_starts, threshold,
                                     run_dir=run_dir,
-                                    dataset_thresholds=dataset_thresholds,
+                                    threshold_policy=threshold_policy,
                                     significance_mode=significance_mode,
                                     dataset_weights=dataset_weights)
         push!(all_scores, scored)
     end
 
-    all_variants = vcat(all_scores...)
+    all_variants = if isempty(all_scores)
+        DataFrame(
+            allele_name=String[],
+            rsid=String[],
+            dbSNP=String[],
+            evidence=String[],
+            aln_pos=Int[],
+            genome_pos=Int[],
+            query_variant=String[],
+            vcf_ref=String[],
+            vcf_alt=Vector{String}[],
+            freq=Vector{Float64}[],
+            aln_query=String[],
+            aln_ref=String[],
+        )
+    else
+        vcat(all_scores...)
+    end
     transform!(all_variants, :allele_name => ByRow(x -> first(split(x, '*'))) => :gene)
 
     # Optionally write aggregated variants
     agg_tsv = parsed["aggtsv"]
     if agg_tsv !== nothing
         @info "Writing aggregated variants to $agg_tsv"
-        CSV.write(agg_tsv, all_variants, delim='\t')
+        write_aggregated_report(report_writer, agg_tsv, all_variants)
     end
 
     # Classify and write final output
-    common_df = classify_variants(all_variants, threshold=threshold, dataset_thresholds=dataset_thresholds)
+    common_df = classify_variants(all_variants, threshold_policy=threshold_policy)
     sort!(common_df, :uncommon, rev=true)
     output_tsv = parsed["output"]
     @info "Writing output to $output_tsv"
-    CSV.write(output_tsv, common_df, delim='\t')
+    write_final_report(report_writer, output_tsv, common_df)
 end
 
 """

@@ -8,6 +8,21 @@ using Random
 
 export mutate_sequence, cigar_like, realign_to_reference, exclude_ranges, ins2nt
 
+abstract type AlignmentBackend end
+
+struct SmithWatermanBackend{T} <: AlignmentBackend
+    scoremodel::T
+end
+
+function default_alignment_backend()
+    scoremodel = AffineGapScoreModel(EDNAFULL, gap_open=-50, gap_extend=-1)
+    SmithWatermanBackend(scoremodel)
+end
+
+function align_pair(backend::SmithWatermanBackend, query_rc::AbstractString, ref_seq::AbstractString)
+    alignment(pairalign(SemiGlobalAlignment(), query_rc, ref_seq, backend.scoremodel))
+end
+
 """
     mutate_sequence(sequence, num_mutations) -> String
 
@@ -82,8 +97,8 @@ end
 Realign query sequences to reference using semi-global alignment.
 Returns aligned names, query strings, reference strings, and per-query variation lists.
 """
-function realign_to_reference(query_file::AbstractString, ref_file::AbstractString)
-    scoremodel = AffineGapScoreModel(EDNAFULL, gap_open=-50, gap_extend=-1)
+function realign_to_reference(query_file::AbstractString, ref_file::AbstractString;
+                              backend::AlignmentBackend=default_alignment_backend())
     ref_records = read_sequence_file(ref_file)
     ref_seq = uppercase(last(first(ref_records)))
     ref_length = length(ref_seq)
@@ -95,7 +110,7 @@ function realign_to_reference(query_file::AbstractString, ref_file::AbstractStri
 
     for (query_name, query_record) in read_sequence_file(query_file)
         query_rc = String(reverse_complement(LongDNA{4}(query_record)))
-        aln = alignment(pairalign(SemiGlobalAlignment(), query_rc, ref_seq, scoremodel))
+        aln = align_pair(backend, query_rc, ref_seq)
         @info "Realigned query: $query_name\n$aln"
 
         query_aln = String[]

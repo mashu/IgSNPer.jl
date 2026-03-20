@@ -11,24 +11,6 @@ using XAM
 
 export create_records, extract_sam_info, score_region, classify_variants
 
-# Priority order for population frequency datasets
-const DATASET_PRIORITIES = (
-    "dbGaP_PopFreq", "ExAC", "TOPMED", "TOMMO", "KOREAN", "GoESP"
-)
-
-abstract type SignificanceStrategy end
-
-struct ThresholdPriorityStrategy{T<:AbstractDict{<:AbstractString,<:Real}} <: SignificanceStrategy
-    base_threshold::Float64
-    dataset_thresholds::T
-end
-
-struct WeightedEvidenceStrategy{T<:AbstractDict{<:AbstractString,<:Real},W<:AbstractDict{<:AbstractString,<:Real}} <: SignificanceStrategy
-    base_threshold::Float64
-    dataset_thresholds::T
-    dataset_weights::W
-end
-
 #==============================================================================#
 # VCF → VariantRecord conversion
 #==============================================================================#
@@ -118,12 +100,12 @@ genome_pos, query_variant, vcf_ref, vcf_alt, freq, aln_query, aln_ref
 function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gene_start;
                       threshold::Float64=0.0001,
                       dataset_thresholds::AbstractDict{<:AbstractString,<:Real}=Dict{String,Float64}(),
+                      threshold_policy::ThresholdPolicy=build_threshold_policy(threshold, dataset_thresholds),
                       significance_mode::Symbol=:threshold,
                       dataset_weights::AbstractDict{<:AbstractString,<:Real}=Dict{String,Float64}())
     strategy = build_significance_strategy(
         significance_mode;
-        threshold=threshold,
-        dataset_thresholds=dataset_thresholds,
+        threshold_policy=threshold_policy,
         dataset_weights=dataset_weights,
     )
     variant_records = create_records(vcf_records)
@@ -162,12 +144,6 @@ function score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref, gen
     DataFrame(rows)
 end
 
-function build_significance_strategy(mode::Symbol; threshold, dataset_thresholds, dataset_weights)
-    mode == :threshold && return ThresholdPriorityStrategy(threshold, dataset_thresholds)
-    mode == :weighted && return WeightedEvidenceStrategy(threshold, dataset_thresholds, dataset_weights)
-    throw(ArgumentError("Unsupported significance mode: $mode"))
-end
-
 function find_common_variant(vcf_vars, variant_nt, variant_pos, genomic_pos,
                              strategy::SignificanceStrategy, query_name, aln_query, aln_ref)
     for vcf_var in vcf_vars
@@ -195,64 +171,6 @@ function find_common_variant(vcf_vars, variant_nt, variant_pos, genomic_pos,
         end
     end
     nothing
-end
-
-function evaluate_strategy(strategy::ThresholdPriorityStrategy, groups, ref, alt, variant_nt)
-    for dataset in DATASET_PRIORITIES
-        haskey(groups, dataset) || continue
-        adj_threshold = adjust_threshold(
-            strategy.base_threshold,
-            dataset,
-            dataset_thresholds=strategy.dataset_thresholds,
-        )
-        freqs = groups[dataset]
-        if has_common(freqs, ref, alt, variant_nt, threshold=adj_threshold)
-            return (dataset, ref, alt, freqs)
-        end
-    end
-    nothing
-end
-
-function evaluate_strategy(strategy::WeightedEvidenceStrategy, groups, ref, alt, variant_nt)
-    combined_freq, combined_threshold = weighted_common_evidence(
-        groups, ref, alt, variant_nt, strategy.base_threshold,
-        strategy.dataset_thresholds, strategy.dataset_weights,
-    )
-    combined_freq >= combined_threshold || return nothing
-    # Weighted evidence is a synthetic combined score; keep a single allele slot
-    # aligned to query_variant so classification logic remains unambiguous.
-    ("WEIGHTED", variant_nt, String[], [combined_freq])
-end
-
-function weighted_common_evidence(groups, ref, alt, variant_nt, base_threshold,
-                                  dataset_thresholds, dataset_weights)
-    weighted_freq_sum = 0.0
-    weighted_threshold_sum = 0.0
-    total_weight = 0.0
-
-    for dataset in DATASET_PRIORITIES
-        haskey(groups, dataset) || continue
-        weight = Float64(get(dataset_weights, dataset, 1.0))
-        weight <= 0.0 && continue
-
-        freqs = groups[dataset]
-        alleles = [ref; alt...]
-        variant_freq = 0.0
-        for (idx, allele) in enumerate(alleles)
-            if allele == variant_nt
-                variant_freq = idx <= length(freqs) ? freqs[idx] : 0.0
-                break
-            end
-        end
-
-        threshold = adjust_threshold(base_threshold, dataset, dataset_thresholds=dataset_thresholds)
-        weighted_freq_sum += weight * variant_freq
-        weighted_threshold_sum += weight * threshold
-        total_weight += weight
-    end
-
-    total_weight == 0.0 && return (0.0, base_threshold)
-    (weighted_freq_sum / total_weight, weighted_threshold_sum / total_weight)
 end
 
 """
@@ -287,7 +205,16 @@ For each allele:
 Returns DataFrame with: allele_name, uncommon, uncommon_str, common, common_str
 """
 function classify_variants(variants_df::DataFrame; threshold::Float64=0.0001,
-                           dataset_thresholds::AbstractDict{<:AbstractString,<:Real}=Dict{String,Float64}())
+                           dataset_thresholds::AbstractDict{<:AbstractString,<:Real}=Dict{String,Float64}(),
+                           threshold_policy::ThresholdPolicy=build_threshold_policy(threshold, dataset_thresholds))
+    isempty(variants_df) && return DataFrame(
+        allele_name=String[],
+        uncommon=Int[],
+        uncommon_str=String[],
+        common=Int[],
+        common_str=String[],
+    )
+
     results = NamedTuple[]
 
     for group in groupby(variants_df, :allele_name)
@@ -298,7 +225,7 @@ function classify_variants(variants_df::DataFrame; threshold::Float64=0.0001,
             variant_id = "$(row.rsid)($(row.query_variant):$(row.aln_pos),$(row.genome_pos))"
             alleles = [row.vcf_ref; row.vcf_alt...]
             for (v, c) in zip(alleles, row.freq)
-                adj = adjust_threshold(threshold, row.evidence, dataset_thresholds=dataset_thresholds)
+                adj = threshold_for(threshold_policy, row.evidence)
                 if v == row.query_variant && c >= adj
                     common[row.aln_pos] = variant_id
                 else

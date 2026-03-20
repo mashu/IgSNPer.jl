@@ -99,6 +99,7 @@ This is the main entry point called per gene group.
 function process_gene_group(group, key, assembly_config, gene_start_coords,
                             threshold::Float64; run_dir::AbstractString="run",
                             dataset_thresholds::AbstractDict{<:AbstractString,<:Real}=Dict{String,Float64}(),
+                            threshold_policy::ThresholdPolicy=build_threshold_policy(threshold, dataset_thresholds),
                             significance_mode::Symbol=:threshold,
                             dataset_weights::AbstractDict{<:AbstractString,<:Real}=Dict{String,Float64}())
     RUN_DIR[] = run_dir
@@ -132,6 +133,7 @@ function process_gene_group(group, key, assembly_config, gene_start_coords,
     scored = score_region(sam_records, vcf_records, aln_pos, aln_query, aln_ref,
                           gene_start_coords, threshold=threshold,
                           dataset_thresholds=dataset_thresholds,
+                          threshold_policy=threshold_policy,
                           significance_mode=significance_mode,
                           dataset_weights=dataset_weights)
 
